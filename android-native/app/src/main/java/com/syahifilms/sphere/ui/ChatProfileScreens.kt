@@ -5,6 +5,7 @@ package com.syahifilms.sphere.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -252,7 +253,14 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                             Repo.sendMessage(me, otherId, t)
                             if (text.trim() == t) text = ""
                             // Polling will pick it up if this read fails; do not claim send failed.
-                            try { messages = Repo.thread(otherId); if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                            try { messages = Repo.thread(otherId) } catch (_: Exception) { }
+                            // Keep a refresh or scroll failure separate from the completed send.
+                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+                            if (messages.isNotEmpty()) {
+                                try { listState.scrollToItem(messages.lastIndex) }
+                                catch (e: CancellationException) { throw e }
+                                catch (_: Exception) { }
+                            }
                         } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(ctx, e.message ?: "Message not sent") }
                         sending = false
                     }
