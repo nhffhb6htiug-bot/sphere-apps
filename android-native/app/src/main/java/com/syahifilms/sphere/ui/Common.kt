@@ -443,7 +443,7 @@ fun WorkList(me: Profile, jobs: List<Job>, selectedFilter: String? = null,
         }
     }
     if (list.isEmpty()) MutedText("No open jobs ${if (filter == "All") "" else "in $filter "}right now. We will notify you when new work is posted.")
-    list.take(maxItems).forEach { j -> JobCardUi(j) { onOpen(j) } }
+    list.take(maxItems).forEach { j -> JobCardUi(j, { onOpen(j) }) }
 }
 
 @Composable

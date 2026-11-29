@@ -33,6 +33,7 @@ import coil.decode.SvgDecoder
 import coil.request.ImageRequest
 import com.syahifilms.sphere.R
 import com.syahifilms.sphere.data.Profile
+import com.syahifilms.sphere.data.Repo
 
 // Visual-only native Compose counterparts to Sphere's original website design.
 // Assets are bundled from /img in the same GitHub repo; no WebView and no external icon CDN.
