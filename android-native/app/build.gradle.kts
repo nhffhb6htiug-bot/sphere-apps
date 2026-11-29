@@ -12,8 +12,8 @@ android {
         applicationId = "com.syahifilms.sphere"
         minSdk = 26
         targetSdk = 36
-        versionCode = 17
-        versionName = "2.2.13"
+        versionCode = 18
+        versionName = "2.2.14"
     }
 
     // Release bundle is signed only when the OWNER configures all four

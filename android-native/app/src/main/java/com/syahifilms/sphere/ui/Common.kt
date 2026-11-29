@@ -164,7 +164,9 @@ fun <T> load(vararg keys: Any?, block: suspend () -> T): Loaded<T> {
     var tick by remember { mutableIntStateOf(0) }
     LaunchedEffect(tick, *keys) {
         error = null
-        try { data = block() } catch (e: Exception) { error = e.message ?: "Something went wrong" }
+        try { data = block() }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
+        catch (e: Exception) { error = e.message ?: "Something went wrong" }
     }
     return Loaded(data, error) { tick++ }
 }
@@ -415,11 +417,13 @@ fun MultiPick(label: String, options: List<String>, selected: List<String>, onCh
 
 /** Available work with a filter: All / My categories / each category. */
 @Composable
-fun WorkList(me: Profile, jobs: List<Job>, onOpen: (Job) -> Unit) {
-    var filter by remember { mutableStateOf("All") }
+fun WorkList(me: Profile, jobs: List<Job>, selectedFilter: String? = null,
+    onFilterChange: ((String) -> Unit)? = null, maxItems: Int = Int.MAX_VALUE, onOpen: (Job) -> Unit) {
+    var localFilter by remember(me.id) { mutableStateOf("All") }
+    val filter = selectedFilter ?: localFilter
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         (listOf("All", "My categories") + Config.CATEGORIES).forEach { c ->
-            FilterChip(selected = filter == c, onClick = { filter = c }, label = { Text(c) })
+            FilterChip(selected = filter == c, onClick = { if (onFilterChange != null) onFilterChange(c) else localFilter = c }, label = { Text(c) })
         }
     }
     val list = jobs.filter { j ->
@@ -430,7 +434,7 @@ fun WorkList(me: Profile, jobs: List<Job>, onOpen: (Job) -> Unit) {
         }
     }
     if (list.isEmpty()) MutedText("No open jobs ${if (filter == "All") "" else "in $filter "}right now. We will notify you when new work is posted.")
-    list.forEach { j -> JobCardUi(j) { onOpen(j) } }
+    list.take(maxItems).forEach { j -> JobCardUi(j) { onOpen(j) } }
 }
 
 @Composable

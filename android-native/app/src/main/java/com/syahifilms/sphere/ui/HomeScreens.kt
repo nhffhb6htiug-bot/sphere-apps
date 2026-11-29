@@ -136,7 +136,7 @@ private fun ClientHome(nav: NavHostController, me: Profile) {
     when {
         myJobs.error != null -> ErrorBox(myJobs.error) { myJobs.reload() }
         myJobs.data == null -> Loading()
-        myJobs.data.isEmpty() -> GlassPanel(Modifier.fillMaxWidth(), onClick = { nav.go("postJob") }) {
+        myJobs.data.none { it.status !in listOf("expired", "cancelled") } -> GlassPanel(Modifier.fillMaxWidth(), onClick = { nav.go("postJob") }) {
             Text("No projects yet", fontWeight = FontWeight.Bold, color = WebsiteColors.Plum)
             MutedText("Post your first job to find a video editor.", 12)
         }
@@ -160,6 +160,7 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
     val promo = load(me.id) { fetchNativeEditorOffer() }
     val open = load(me.id) { Repo.openJobs() }
     val mine = load(me.id) { Repo.myEditorJobs().filter { it.status !in listOf("closed", "refunded") } }
+    var workFilter by remember(me.id) { mutableStateOf("All") }
     NativeEditorOfferBanner(if (!me.verified) promo.data else null, nav)
     WebsiteWelcome(me, "Find work and manage your creative projects")
     WebsiteSearchBar(nav, editor = true)
@@ -209,7 +210,7 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
     ) {
         cats.forEach { (label,art,svg) ->
             Column(Modifier.width(94.dp).clip(RoundedCornerShape(20.dp))
-                .background(if (AppState.darkMode) SphereSurface else Color(0xEFFFFFFF)).clickable { nav.go("jobs") }
+                .background(if (AppState.darkMode) SphereSurface else Color(0xEFFFFFFF)).clickable { workFilter = label }
                 .padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
                 if(svg.isNotBlank())
                     EditorWebsiteSvg(svg,label,Modifier.fillMaxWidth().height(77.dp))
@@ -225,7 +226,7 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
     when {
         open.error != null -> ErrorBox(open.error) { open.reload() }
         open.data == null -> Loading()
-        else -> WorkList(me, open.data) { j -> nav.go("project/${j.id}") }
+        else -> WorkList(me, open.data, selectedFilter = workFilter, onFilterChange = { workFilter = it }, maxItems = 12) { j -> nav.go("project/${j.id}") }
     }
     WebsiteSectionTitle("Your Projects",onAll={nav.go("jobs")})
     when {

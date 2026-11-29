@@ -36,3 +36,11 @@ Baseline: web commit b41b8ec03ec36dacf565f9ef7a44cc2a00815c78. Android implement
 - Smart brief builder and existing authenticated Sphere AI draft_job API wired into editable project form (AI suggestions require review; backend's draft action returns a limited schema).
 - Android Keystore AES-GCM encrypted session storage and plaintext migration; failed migration requires re-login. Disable implicit network retries for writes. Existing manual GET retry preserved.
 - Compile and test on actual Android devices, especially dark-mode contrast, camera, signed links, draft posting, login/refresh, admin permissions and payment workflow. Full payments, revisions/disputes, chat presence/offline queue, all admin PIN actions, premium checkout, push notifications and release signing remain pending.
+
+## 2026-11-29 — separate native test branch 2.2.14 (source only until CI passes)
+Compared against main web source 55acadb69373b0c75c5e4c628d227de191484807.
+- Editor home category tile updates the same work filter as its filter chips; home list limited to 12 as on web. In-place filter; web's automatic scroll is not yet replicated.
+- Client home displays the empty state when all projects are excluded by existing status filter.
+- Generic load and splash no longer swallow coroutine cancellation; spinner stops on startup error, original logo remains and retry available.
+- Build concurrency scoped by branch. No release signing, production changes, or Play review submission. Debug APK only for testing.
+- Device tests still required: category filtering, empty list, startup/offline/retry, account switching, Google login, UI and remaining gates above. No assertion of full web parity.

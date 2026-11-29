@@ -42,6 +42,7 @@ fun SplashScreen(nav: NavHostController) {
         delay(1100)
         if (!Api.isLoggedIn) { nav.resetTo("welcome"); return@LaunchedEffect }
         try { routeAfterLogin(nav) }
+        catch (e: kotlinx.coroutines.CancellationException) { throw e }
         catch (e: Exception) { error = "Unable to connect. Check your internet and try again." }
     }
     Box(
@@ -54,7 +55,7 @@ fun SplashScreen(nav: NavHostController) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
-                CircularProgressIndicator(
+                if (error == null) CircularProgressIndicator(
                     modifier = Modifier.fillMaxSize(),
                     color = Color(0xFF7539E9),
                     trackColor = Color(0x337539E9),
