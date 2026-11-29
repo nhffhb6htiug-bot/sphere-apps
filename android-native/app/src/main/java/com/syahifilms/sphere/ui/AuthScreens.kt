@@ -53,12 +53,19 @@ fun SplashScreen(nav: NavHostController) {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(62.dp),
-                color = Color(0xFF7539E9),
-                trackColor = Color(0x337539E9),
-                strokeWidth = 4.dp
-            )
+            Box(Modifier.size(62.dp), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.fillMaxSize(),
+                    color = Color(0xFF7539E9),
+                    trackColor = Color(0x337539E9),
+                    strokeWidth = 4.dp
+                )
+                Image(
+                    painter = painterResource(R.drawable.logo),
+                    contentDescription = "Sphere logo",
+                    modifier = Modifier.size(38.dp)
+                )
+            }
             Spacer(Modifier.height(28.dp))
             Text("Sphere", color = Color(0xFF7435E3), fontSize = 38.sp, fontWeight = FontWeight.ExtraBold)
             Spacer(Modifier.height(12.dp))
