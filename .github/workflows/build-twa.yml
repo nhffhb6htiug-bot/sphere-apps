@@ -36,17 +36,59 @@ jobs:
           chmod +x android-native/gradlew
           ./android-native/gradlew -p android-twa :app:assembleDebug :app:bundleRelease --no-daemon --stacktrace
           mkdir -p twa-output
-          cp android-twa/app/build/outputs/apk/debug/app-debug.apk twa-output/Sphere-TWA-2.3.0-preview.apk
-          cp android-twa/app/build/outputs/bundle/release/app-release.aab twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs twa-output/Sphere-TWA-2.3.0-preview.apk
-          unzip -tq twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
+          cp android-twa/app/build/outputs/apk/debug/app-debug.apk twa-output/Sphere-TWA-2.3.1-preview.apk
+          cp android-twa/app/build/outputs/bundle/release/app-release.aab twa-output/Sphere-TWA-2.3.1-UNSIGNED.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs twa-output/Sphere-TWA-2.3.1-preview.apk
+          unzip -tq twa-output/Sphere-TWA-2.3.1-UNSIGNED.aab
       - uses: actions/upload-artifact@v4
         with:
           name: Sphere-TWA-preview-APK
-          path: twa-output/Sphere-TWA-2.3.0-preview.apk
+          path: twa-output/Sphere-TWA-2.3.1-preview.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: Sphere-TWA-UNSIGNED-AAB
-          path: twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
+          path: twa-output/Sphere-TWA-2.3.1-UNSIGNED.aab
           if-no-files-found: error
+
+  launch-smoke:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Sphere-TWA-preview-APK
+          path: twa-test
+      - name: Enable emulator hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Install and launch on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis_playstore
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            adb shell pm path com.android.chrome
+            adb install twa-test/Sphere-TWA-2.3.1-preview.apk
+            adb logcat -c
+            adb shell am start -W -n com.syahifilms.sphere.twa.preview/com.syahifilms.sphere.twa.SphereLauncherActivity
+            sleep 12
+            adb logcat -d -s AndroidRuntime:E SphereTWA:E > launch-log.txt
+            cat launch-log.txt
+            if grep -q 'FATAL EXCEPTION' launch-log.txt; then exit 1; fi
+            adb shell dumpsys activity activities | grep -E 'topResumedActivity|mResumedActivity' | tee launch-activity.txt
+            grep -q 'com.android.chrome' launch-activity.txt
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Sphere-TWA-launch-diagnostics
+          path: |
+            launch-log.txt
+            launch-activity.txt
+          if-no-files-found: ignore
