@@ -44,6 +44,11 @@ async function main(){
   await fs.rm(out,{recursive:true,force:true});
   await fs.mkdir(out,{recursive:true});
   await copyAssets();
+  // Publish only the reviewed Digital Asset Links file.
+  const dal = JSON.parse(await fs.readFile(path.join(root, '.well-known', 'assetlinks.json'), 'utf8'));
+  if (!Array.isArray(dal)) throw new Error('Invalid Digital Asset Links document');
+  await fs.mkdir(path.join(out, '.well-known'), {recursive:true});
+  await fs.writeFile(path.join(out, '.well-known', 'assetlinks.json'), JSON.stringify(dal, null, 2));
   await fs.writeFile(path.join(out,'index.html'),html);
   console.log('Production build:',original.length,'→',html.length,'bytes; no source maps.');
 }

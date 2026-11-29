@@ -1,8 +1,27 @@
-[{
-      "relation": ["delegate_permission/common.handle_all_urls"],
-      "target": {
-        "namespace": "android_app",
-        "package_name": "com.syahifilms.sphere",
-        "sha256_cert_fingerprints": ["D0:64:EF:B9:F4:BF:DB:FF:0A:2E:BF:1A:36:D8:F7:38:D6:30:F4:09:B1:85:B4:C3:5E:A4:03:56:65:55:1D:01"]
-      }
-    }]
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.syahifilms.sphere",
+      "sha256_cert_fingerprints": [
+        "D0:64:EF:B9:F4:BF:DB:FF:0A:2E:BF:1A:36:D8:F7:38:D6:30:F4:09:B1:85:B4:C3:5E:A4:03:56:65:55:1D:01",
+        "55:BA:0C:E1:89:E9:05:06:67:16:A5:50:50:C8:2B:CC:93:16:0D:9C:27:9E:5F:CF:AA:A6:0F:6E:04:1A:A8:8A"
+      ]
+    }
+  },
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.syahifilms.sphere.twa.preview",
+      "sha256_cert_fingerprints": [
+        "42:0D:27:1D:F7:8C:5C:35:D9:39:B2:83:AD:12:9C:F8:09:45:59:B4:E3:A4:52:AC:77:F7:15:10:15:22:9A:63"
+      ]
+    }
+  }
+]
