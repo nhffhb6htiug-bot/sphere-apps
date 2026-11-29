@@ -1,12 +1,16 @@
 package com.syahifilms.sphere.data
 
 import android.content.Context
+import android.content.ContextWrapper
+import android.app.Activity
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import java.security.MessageDigest
 import java.util.UUID
@@ -32,12 +36,27 @@ object GoogleAuth {
         val option = GetSignInWithGoogleOption.Builder(Config.GOOGLE_WEB_CLIENT_ID)
             .setNonce(hashedNonce)
             .build()
+        val activity = activityContext(context)
+            ?: throw ApiException(400, "Open Sphere directly to sign in with Google.")
+        val manager = CredentialManager.create(activity)
         val request = GetCredentialRequest.Builder()
             .addCredentialOption(option)
             .build()
         try {
-            val credential = CredentialManager.create(context)
-                .getCredential(context, request).credential
+            val credential = try {
+                manager.getCredential(activity, request).credential
+            } catch (_: NoCredentialException) {
+                // Some devices do not support the dedicated Google sign-in option.
+                // Try the standard native account selector, retaining the same nonce.
+                val fallback = GetGoogleIdOption.Builder()
+                    .setServerClientId(Config.GOOGLE_WEB_CLIENT_ID)
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .setNonce(hashedNonce)
+                    .build()
+                manager.getCredential(activity, GetCredentialRequest.Builder()
+                    .addCredentialOption(fallback).build()).credential
+            }
             if (credential is CustomCredential &&
                 credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
             ) {
@@ -53,7 +72,13 @@ object GoogleAuth {
         }
     }
 
-    /** Legacy Compose screens (the live APK currently uses the website-parity shell). */
+    private tailrec fun activityContext(context: Context): Activity? = when (context) {
+        is Activity -> context
+        is ContextWrapper -> if (context.baseContext === context) null else activityContext(context.baseContext)
+        else -> null
+    }
+
+    /** Native Compose sign-in. */
     suspend fun signIn(context: Context): Boolean {
         val result = getIdToken(context) ?: return false
         Api.signInWithIdToken(result.idToken, result.rawNonce)

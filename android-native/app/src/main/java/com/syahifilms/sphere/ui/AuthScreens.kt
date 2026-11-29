@@ -30,6 +30,7 @@ import androidx.navigation.NavHostController
 import com.syahifilms.sphere.R
 import com.syahifilms.sphere.data.*
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -43,7 +44,10 @@ fun SplashScreen(nav: NavHostController) {
         if (!Api.isLoggedIn) { nav.resetTo("welcome"); return@LaunchedEffect }
         try { routeAfterLogin(nav) }
         catch (e: kotlinx.coroutines.CancellationException) { throw e }
-        catch (e: Exception) { error = "Unable to connect. Check your internet and try again." }
+        catch (e: Exception) {
+            if (!Api.isLoggedIn) nav.resetTo("welcome")
+            else error = "Signed in, but your profile could not load. Check your connection and try again."
+        }
     }
     Box(
         Modifier.fillMaxSize().background(
@@ -112,11 +116,14 @@ fun WelcomeScreen(nav: NavHostController) {
                     googleError = null
                     try {
                         if (GoogleAuth.signIn(ctx)) {
-                            routeAfterLogin(nav)
+                            // Authentication and profile loading are separate. A profile
+                            // network error must not make a valid login look like a failure.
+                            nav.resetTo("splash")
                         } else {
                             googleError = "Google account selection was cancelled. If you selected an account but returned here, check Google Play services or use email login while we verify the APK signing certificate."
                         }
-                    } catch (e: Exception) {
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) {
                         googleError = (e.message ?: "Google sign-in failed") +
                             "\n\nIf the account picker closes after selection, the APK signing SHA-1 may need registration in Google Cloud. You can log in with email meanwhile."
                     } finally { busy = false }
@@ -174,9 +181,12 @@ fun LoginScreen(nav: NavHostController) {
             if (email.isBlank() || pass.isBlank()) { toast(ctx, "Enter your email and password"); return@PrimaryButton }
             scope.launch {
                 busy = true
-                try { Api.signInWithPassword(email, pass); routeAfterLogin(nav) }
+                try {
+                    Api.signInWithPassword(email, pass)
+                    nav.resetTo("splash")
+                } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { toast(ctx, e.message ?: "Login failed") }
-                busy = false
+                finally { busy = false }
             }
         }
         TextButton(onClick = { nav.go("signup") }, modifier = Modifier.fillMaxWidth()) { Text("New here? Create an account") }
