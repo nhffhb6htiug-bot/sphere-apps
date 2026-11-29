@@ -39,7 +39,7 @@ fun SphereNav() {
         composable("editors?cat={cat}", arguments = listOf(optional("cat"))) { EditorsScreen(nav, it.arguments?.getString("cat")) }
         composable("editor/{id}") { EditorProfileScreen(nav, it.arguments?.getString("id") ?: "") }
         composable("postJob?editor={editor}", arguments = listOf(optional("editor"))) { PostJobScreen(nav, it.arguments?.getString("editor")) }
-        composable("jobs") { JobsScreen(nav) }
+        composable("jobs?tab={tab}", arguments = listOf(optional("tab"))) { JobsScreen(nav, it.arguments?.getString("tab")) }
         composable("drafts") { NativeDraftsScreen(nav) }
         composable("draft/{id}") { PostJobScreen(nav, null, it.arguments?.getString("id")) }
         composable("adminNative") { NativeAdminScreen(nav) }

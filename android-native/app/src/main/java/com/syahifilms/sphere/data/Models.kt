@@ -113,7 +113,8 @@ data class Job(
     val videoFormat: String = "",
     val styleNotes: String = "",
     val referenceLinks: String = "",
-    val attachments: List<ProjectAttachment> = emptyList()
+    val attachments: List<ProjectAttachment> = emptyList(),
+    val reviewState: String = ""
 ) {
     val expired: Boolean get() = status == "open" && deadline.isNotBlank() && deadline.take(10) < todayIST()
     val finalAmount: Double? get() = lockedAmount ?: budget
@@ -143,7 +144,8 @@ data class Job(
             videoFormat = o.str("video_format"),
             styleNotes = o.str("style_notes"),
             referenceLinks = o.str("reference_links"),
-            attachments = o.optJSONArray("raw_files")?.mapObjects { ProjectAttachment.from(it) } ?: emptyList()
+            attachments = o.optJSONArray("raw_files")?.mapObjects { ProjectAttachment.from(it) } ?: emptyList(),
+            reviewState = o.str("review_state")
         )
     }
 }

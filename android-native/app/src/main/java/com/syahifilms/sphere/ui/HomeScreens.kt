@@ -4,6 +4,8 @@ package com.syahifilms.sphere.ui
 
 import android.net.Uri
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.text.KeyboardActions
@@ -22,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -93,64 +96,140 @@ private fun WebsiteSearchBar(nav: NavHostController, editor: Boolean = false) {
 }
 
 @Composable
-private fun HomeKpi(label: String, value: String, modifier: Modifier = Modifier) {
-    GlassPanel(modifier) {
-        Text(value, color = WebsiteColors.Plum, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
-        Text(label, color = WebsiteColors.Muted, fontSize = 10.sp, maxLines = 2)
+private fun HomeKpi(label: String, value: String, modifier: Modifier = Modifier, art: String = "", onClick: (() -> Unit)? = null) {
+    GlassPanel(modifier,onClick=onClick) {
+        Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+            if (art.isNotBlank()) EditorWebsiteSvg(art,label,Modifier.size(30.dp))
+            Text(value, color = WebsiteColors.Plum, fontSize = if (art.isNotBlank()) 16.sp else 22.sp, fontWeight = FontWeight.ExtraBold, maxLines=1)
+            Text(label, color = WebsiteColors.Muted, fontSize = 11.sp, maxLines = 2,textAlign=TextAlign.Center)
+        }
     }
+}
+
+internal val nativeActiveStatuses = setOf("open","negotiating","payment-pending","in-progress","delivered","disputed","team_review")
+internal fun Job.homeActive() = !expired && status in nativeActiveStatuses
+private data class ClientHomeState(val jobs: List<Job>,val actions: Map<String,String>,val phases: Map<String,String>)
+
+private suspend fun loadClientHomeState(me: Profile): ClientHomeState {
+    val jobs = Repo.myClientJobs()
+    val openIds = jobs.filter { it.status == "open" && !it.expired }.map { it.id }
+    val bids = mutableMapOf<String,Int>()
+    openIds.chunked(100).forEach { ids ->
+        val rows = Api.select("sp_applications?job_id=in.(${ids.joinToString(",")})&select=job_id")
+        rows.mapObjects { it.str("job_id") }.forEach { id -> bids[id] = (bids[id] ?: 0) + 1 }
+    }
+    val work = mutableMapOf<String,org.json.JSONObject>()
+    jobs.filter { it.assignedEditor.isNotBlank() }.map { it.id }.chunked(100).forEach { ids ->
+        Api.select("sp_project_work?job_id=in.(${ids.joinToString(",")})&select=job_id,phase,pending_extension_hours").mapObjects { it }.forEach { work[it.str("job_id")] = it }
+    }
+    val actions = jobs.mapNotNull { j ->
+        val w = work[j.id]
+        val action = when {
+            j.expired -> ""
+            j.status == "open" && (bids[j.id] ?: 0) > 0 -> "${bids[j.id]} bid(s) received — choose an editor"
+            j.status == "negotiating" && j.proposedBy.isNotBlank() && j.proposedBy != me.id -> "The editor sent a price — reply"
+            j.status == "payment-pending" -> "Pay to start the work"
+            j.status == "delivered" && j.reviewState !in listOf("disputed","team_review") -> "Watch the final video — review the project"
+            j.status == "in-progress" && (w?.optInt("pending_extension_hours") ?: 0) > 0 -> "The editor asked for more time — reply"
+            j.status == "in-progress" && w?.str("phase") == "preview" -> "Preview is ready — have a look"
+            else -> ""
+        }
+        if (action.isBlank()) null else j.id to action
+    }.toMap()
+    return ClientHomeState(jobs,actions,work.mapValues { it.value.str("phase") })
 }
 
 @Composable
 private fun ClientHome(nav: NavHostController, me: Profile) {
-    val myJobs = load(me.id) { Repo.myClientJobs() }
-    WebsiteWelcome(me)
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HomeKpi("My projects", (myJobs.data?.size ?: 0).toString(), Modifier.weight(1f))
-        HomeKpi("In progress", (myJobs.data?.count { it.status in listOf("in-progress", "negotiating", "payment-pending") } ?: 0).toString(), Modifier.weight(1f))
-        HomeKpi("Completed", (myJobs.data?.count { it.status in listOf("approved", "closed") } ?: 0).toString(), Modifier.weight(1f))
-    }
-    Spacer(Modifier.height(8.dp))
+    val loaded = load(me.id) { loadClientHomeState(me) }
+    val data = loaded.data
+    val jobs = data?.jobs.orEmpty()
+    val active = jobs.count { it.homeActive() }
+    var expanded by remember(me.id) { mutableStateOf(Api.getPref("sp_empty_min_" + me.id) != "1") }
+    var showNeeds by remember(me.id) { mutableStateOf(true) }
     WebsitePremium { nav.go("premium") }
-    /* legacy welcome no longer needed */
-    // WebsiteWelcome(me)
-    GlassPanel(Modifier.fillMaxWidth(), onClick = { nav.go("postJob") }) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Get started",fontWeight=FontWeight.ExtraBold,fontSize=19.sp,
-                modifier=Modifier.weight(1f),color=WebsiteColors.Plum)
-            Box(Modifier.size(44.dp).clip(RoundedCornerShape(22.dp))
-                .background(WebsiteColors.Accent),contentAlignment=Alignment.Center) {
-                Text("+",color=Color.White,fontWeight=FontWeight.Bold,fontSize=28.sp)
+    GlassPanel(Modifier.fillMaxWidth()) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            Avatar(me.avatarUrl, me.name, 49.dp)
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Hi, ${me.firstName} 👋",fontSize=18.sp,fontWeight=FontWeight.ExtraBold,color=WebsiteColors.Plum)
+                MutedText(when { loaded.error != null -> "Couldn't load your projects. Try refreshing."; data == null -> "Loading your projects…"; jobs.isEmpty() -> "Welcome to Sphere"; active>0 -> "Here is how your projects are going"; else -> "All your projects are finished" },12)
             }
+        }
+    }
+    if(data != null && jobs.isNotEmpty()) {
+        val tracked = jobs.firstOrNull { it.assignedEditor.isNotBlank() && it.status in listOf("negotiating","payment-pending","in-progress","delivered") }
+        if (tracked != null) {
+            val phase = data.phases[tracked.id].orEmpty()
+            val step = when { tracked.status == "delivered" -> 4; phase.contains("revision",true) -> 3; phase == "preview" -> 2; tracked.status == "in-progress" -> 1; else -> 0 }
+            Spacer(Modifier.height(8.dp))
+            GlassPanel(Modifier.fillMaxWidth(),onClick={nav.go("project/${tracked.id}")}) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { Text("Project Progress",fontWeight=FontWeight.Bold); MutedText(tracked.title.ifBlank { tracked.category },12) }
+                    TextButton(onClick={nav.go("project/${tracked.id}")}) { Text("View") }
+                }
+                Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(3.dp)) {
+                    listOf("Accepted","Editing","Preview","Revision","Delivered").forEachIndexed { index,label ->
+                        Column(Modifier.weight(1f),horizontalAlignment=Alignment.CenterHorizontally) {
+                            Box(Modifier.fillMaxWidth().height(5.dp).clip(RoundedCornerShape(4.dp)).background(if(index<=step) Blue else BlueSoft))
+                            Spacer(Modifier.height(6.dp)); Text(label,fontSize=9.sp,maxLines=1,color=WebsiteColors.Plum)
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(7.dp)) {
+            HomeKpi("Active",active.toString(),Modifier.weight(1f),onClick={nav.go("jobs?tab=active")})
+            HomeKpi("Need you",data.actions.size.toString(),Modifier.weight(1f),onClick={nav.go("jobs?tab=active")})
+            HomeKpi("Completed",jobs.count { it.status in listOf("approved","closed") }.toString(),Modifier.weight(1f),onClick={nav.go("jobs?tab=history")})
         }
     }
     WebsiteSectionTitle("Explore",onAll={nav.go("editors")})
     WebsiteExploreRow { route -> nav.go(route) }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(12.dp))
     WebsiteToolGrid { route -> nav.go(route) }
-    Spacer(Modifier.height(14.dp))
+    Spacer(Modifier.height(12.dp))
     WebsiteServiceGrid { route -> nav.go(route) }
-
-    // Keep the shortcut cards first. Show all client projects only after
-    // Explore, Tools & Resources and Sphere Services, in the same page scroll.
-    WebsiteSectionTitle("Recent projects", onAll = { nav.go("jobs") })
     when {
-        myJobs.error != null -> ErrorBox(myJobs.error) { myJobs.reload() }
-        myJobs.data == null -> Loading()
-        myJobs.data.none { it.status !in listOf("expired", "cancelled") } -> GlassPanel(Modifier.fillMaxWidth(), onClick = { nav.go("postJob") }) {
-            Text("No projects yet", fontWeight = FontWeight.Bold, color = WebsiteColors.Plum)
-            MutedText("Post your first job to find a video editor.", 12)
+        loaded.error != null -> ErrorBox(loaded.error) { loaded.reload() }
+        data == null -> Loading()
+        jobs.isEmpty() -> {
+            Spacer(Modifier.height(10.dp))
+            GlassPanel(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Get started",fontSize=18.sp,fontWeight=FontWeight.ExtraBold,modifier=Modifier.weight(1f),color=WebsiteColors.Plum)
+                    IconButton(onClick={expanded=!expanded; Api.setPref("sp_empty_min_" + me.id,if(expanded) "0" else "1")},modifier=Modifier.size(60.dp)) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowForward,if(expanded) "Hide get started" else "Show get started",modifier=Modifier.size(41.dp).then(if(expanded) Modifier.rotate(-90f) else Modifier),tint=Blue)
+                    }
+                }
+                if(expanded) {
+                    Text("No projects yet",fontWeight=FontWeight.Bold)
+                    MutedText("Your first project is one step away. Post a job, or find an editor you like and hire them directly.")
+                    PrimaryButton("Post a job") { nav.go("postJob") }
+                    SecondaryButton("Browse editors") { nav.go("editors") }
+                }
+            }
         }
-        else -> myJobs.data
-            .filter { it.status !in listOf("expired", "cancelled") }
-            .forEach { job -> JobCard(job) { nav.go("project/${job.id}") } }
+        else -> {
+            val needs = jobs.filter { it.id in data.actions }
+            val recent = jobs.filter { it.id !in data.actions && !it.expired && it.status !in listOf("expired","cancelled") }
+            if(needs.isNotEmpty()) {
+                Row(verticalAlignment=Alignment.CenterVertically) {
+                    Text("Needs your action",fontSize=18.sp,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+                    TextButton(onClick={showNeeds=!showNeeds}) { Text(if(showNeeds) "−" else "+") }
+                }
+                if(showNeeds) needs.forEach { j -> JobCardUi(j,{nav.go("project/${j.id}")},data.actions[j.id].orEmpty()) }
+            }
+            if(recent.isNotEmpty()) {
+                WebsiteSectionTitle("Recent projects",onAll={nav.go("jobs")})
+                recent.forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
+            }
+        }
     }
     WebsiteSearchBar(nav)
-    if (me.role == "admin") {
-        CardBox(onClick = { nav.go("profile") }, border = Orange) {
-            Text("🛡️ Admin account",fontWeight=FontWeight.Bold)
-            MutedText("Manage your Sphere account from Profile.",12)
-        }
-    }
+    if(me.role=="admin") CardBox(onClick={nav.go("profile")},border=Orange) { Text("Admin account",fontWeight=FontWeight.Bold) }
     SupportCard()
     Spacer(Modifier.height(20.dp))
 }
@@ -159,7 +238,8 @@ private fun ClientHome(nav: NavHostController, me: Profile) {
 private fun EditorHome(nav: NavHostController, me: Profile) {
     val promo = load(me.id) { fetchNativeEditorOffer() }
     val open = load(me.id) { Repo.openJobs() }
-    val mine = load(me.id) { Repo.myEditorJobs().filter { it.status !in listOf("closed", "refunded") } }
+    val mine = load(me.id) { Repo.myEditorJobs() }
+    val active = mine.data.orEmpty().filter { it.status in listOf("negotiating","payment-pending","in-progress","delivered") }
     var workFilter by remember(me.id) { mutableStateOf("All") }
     NativeEditorOfferBanner(if (!me.verified) promo.data else null, nav)
     WebsiteWelcome(me, "Find work and manage your creative projects")
@@ -187,12 +267,28 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
         }
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        HomeKpi("Available work", (open.data?.size ?: 0).toString(), Modifier.weight(1f))
-        HomeKpi("My projects", (mine.data?.size ?: 0).toString(), Modifier.weight(1f))
-        HomeKpi("Verified", if (me.verified) "✔" else "Pending", Modifier.weight(1f))
+        HomeKpi("Available Jobs", open.data?.size?.toString() ?: "—", Modifier.weight(1f),"available-jobs") { nav.go("jobs?tab=available") }
+        HomeKpi("Active Projects", if(mine.data == null) "—" else active.size.toString(), Modifier.weight(1f),"active-projects") { nav.go("jobs?tab=mine") }
+        HomeKpi("Earned on Sphere", mine.data?.filter { it.status in listOf("approved","closed") }?.sumOf { it.editorAmount ?: editorShare(it.finalAmount) }?.let { money(it) } ?: "—", Modifier.weight(1f),"earnings") { nav.go("earnings") }
+    }
+    if(active.isNotEmpty()) {
+        WebsiteSectionTitle("Your active work",onAll={nav.go("jobs?tab=mine")})
+        active.take(3).forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
     }
     EditorShortcutGrid(nav)
-    WebsiteSectionTitle("Explore Categories",onAll={nav.go("jobs")})
+    Spacer(Modifier.height(12.dp))
+    GlassPanel(Modifier.fillMaxWidth(),onClick={nav.go("ai")}) {
+        Row(verticalAlignment=Alignment.CenterVertically) {
+            WebsiteArt(R.drawable.explore_ai,"Sphere AI",Modifier.size(48.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("Sphere AI for Editors",fontWeight=FontWeight.Bold)
+                MutedText("Video ideas, hooks, bids, captions and client replies",11)
+            }
+            Icon(Icons.AutoMirrored.Filled.ArrowForward,null,tint=Blue)
+        }
+    }
+    WebsiteSectionTitle("Explore Categories",onAll={nav.go("jobs?tab=available")})
     val cats = listOf(
         Triple("Vlog Editing",R.drawable.category_vlog,""),
         Triple("Cinematic",R.drawable.category_cinematic,""),
@@ -209,16 +305,15 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
         horizontalArrangement=Arrangement.spacedBy(9.dp)
     ) {
         cats.forEach { (label,art,svg) ->
-            Column(Modifier.width(94.dp).clip(RoundedCornerShape(20.dp))
-                .background(if (AppState.darkMode) SphereSurface else Color(0xEFFFFFFF)).clickable { workFilter = label }
-                .padding(6.dp),horizontalAlignment=Alignment.CenterHorizontally) {
+            Column(Modifier.width(84.dp).clip(RoundedCornerShape(17.dp))
+                .background(if (AppState.darkMode) SphereSurface else Color(0xFF43305C)).clickable { workFilter = label },horizontalAlignment=Alignment.CenterHorizontally) {
                 if(svg.isNotBlank())
                     EditorWebsiteSvg(svg,label,Modifier.fillMaxWidth().height(77.dp))
                 else
-                    WebsiteArt(art,label,Modifier.fillMaxWidth().height(77.dp))
+                    WebsiteArt(art,label,Modifier.fillMaxWidth().aspectRatio(1f),ContentScale.Crop)
                 Text(label,fontSize=10.sp,lineHeight=12.sp,fontWeight=FontWeight.SemiBold,
-                    maxLines=2,overflow=TextOverflow.Ellipsis,color=WebsiteColors.Plum,
-                    textAlign=TextAlign.Center)
+                    maxLines=2,overflow=TextOverflow.Ellipsis,color=Color.White,
+                    textAlign=TextAlign.Center,modifier=Modifier.padding(4.dp))
             }
         }
     }
@@ -228,15 +323,11 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
         open.data == null -> Loading()
         else -> WorkList(me, open.data, selectedFilter = workFilter, onFilterChange = { workFilter = it }, maxItems = 12) { j -> nav.go("project/${j.id}") }
     }
-    WebsiteSectionTitle("Your Projects",onAll={nav.go("jobs")})
-    when {
-        mine.error != null -> ErrorBox(mine.error) { mine.reload() }
-        mine.data == null -> Loading()
-        mine.data.isEmpty() -> GlassPanel(Modifier.fillMaxWidth()) {
-            Text("No active projects yet",fontWeight=FontWeight.SemiBold)
-            MutedText("Find a job that suits your skills and start working.",12)
-        }
-        else -> mine.data.forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
+    if(mine.error != null) ErrorBox(mine.error) { mine.reload() }
+    val negotiating = active.filter { it.status == "negotiating" }
+    if(negotiating.isNotEmpty()) {
+        WebsiteSectionTitle("Active Negotiations")
+        negotiating.forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
     }
     SupportCard()
     Spacer(Modifier.height(16.dp))
@@ -246,12 +337,13 @@ private fun EditorHome(nav: NavHostController, me: Profile) {
 fun JobCard(j: Job, onClick: () -> Unit) = JobCardUi(j, onClick)
 
 @Composable
-fun JobCardUi(j: Job, onClick: () -> Unit) {
+fun JobCardUi(j: Job, onClick: () -> Unit, action: String = "") {
     CardBox(onClick = onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(j.title.ifBlank { j.category }, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             StatusChip(j.status, j.expired)
         }
+        if(action.isNotBlank()) Text(action,color=Orange,fontSize=12.sp,fontWeight=FontWeight.SemiBold)
         if (j.language.isNotBlank()) MutedText("🗣 ${j.language}", 12)
         Text(j.description, color = Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(vertical = 4.dp))
         Text(
@@ -295,7 +387,23 @@ fun EditorsScreen(nav: NavHostController, initialCategory: String?) {
             eds.error != null -> ErrorBox(eds.error) { eds.reload() }
             eds.data == null -> Loading()
             eds.data.isEmpty() -> MutedText("No verified editors in this category yet. Post a job — new editors will apply.")
-            else -> eds.data.forEach { e -> EditorCard(e) { nav.go("editor/${e.id}") } }
+            else -> eds.data.chunked(2).forEach { pair ->
+                Row(Modifier.fillMaxWidth().padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                    pair.forEach { e ->
+                        GlassPanel(Modifier.weight(1f),onClick={nav.go("editor/${e.id}")}) {
+                            Column(Modifier.fillMaxWidth(),horizontalAlignment=Alignment.CenterHorizontally) {
+                                Avatar(e.avatarUrl,e.name,62.dp)
+                                Text(e.name,fontWeight=FontWeight.Bold,maxLines=2,textAlign=TextAlign.Center,overflow=TextOverflow.Ellipsis)
+                                if(e.verified) VerifiedBadge(e.code)
+                                Text(e.categoriesLabel,fontSize=11.sp,maxLines=3,textAlign=TextAlign.Center,color=Muted,overflow=TextOverflow.Ellipsis)
+                                MutedText(if(e.reviews>0) "⭐ ${e.rating} (${e.reviews})" else "New editor",11)
+                                if(e.price.isNotBlank()) Text("₹${e.price}",color=Blue,fontWeight=FontWeight.Bold)
+                            }
+                        }
+                    }
+                    if(pair.size==1) Spacer(Modifier.weight(1f))
+                }
+            }
         }
     }
 }

@@ -311,45 +311,30 @@ fun PostJobScreen(nav: NavHostController, presetEditor: String?, draftId: String
 }
 
 @Composable
-fun JobsScreen(nav: NavHostController) {
+fun JobsScreen(nav: NavHostController, initialTab: String? = null) {
     val me = AppState.me ?: return
     val client = AppState.clientSide
-    Scaffold(
-        containerColor = Bg,
-        topBar = { SphereTopBar(if (client) "My projects" else "Jobs") },
-        bottomBar = { MainBottomBar(nav, "jobs") },
-        floatingActionButton = {
-            if (client) ExtendedFloatingActionButton(onClick = { nav.go("postJob") }, icon = { Icon(Icons.Filled.Add, null) }, text = { Text("Post a job") })
-        }
-    ) { pad ->
-        Column(Modifier.padding(pad).fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState())) {
-            if (client) {
-                OutlinedButton(onClick = { nav.go("drafts") }, modifier = Modifier.fillMaxWidth()) { Text("Saved drafts") }
-                val jobs = load(Unit) { Repo.myClientJobs() }
-                when {
-                    jobs.error != null -> ErrorBox(jobs.error) { jobs.reload() }
-                    jobs.data == null -> Loading()
-                    jobs.data.isEmpty() -> MutedText("You have not posted any jobs yet. Tap “Post a job”.")
-                    else -> jobs.data.forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
-                }
-            } else {
-                SectionTitle("Available work")
-                val open = load(Unit) { Repo.openJobs() }
-                when {
-                    open.error != null -> ErrorBox(open.error) { open.reload() }
-                    open.data == null -> Loading()
-                    else -> WorkList(me, open.data) { j -> nav.go("project/${j.id}") }
-                }
-                SectionTitle("My projects")
-                val mine = load(Unit) { Repo.myEditorJobs() }
-                when {
-                    mine.error != null -> ErrorBox(mine.error) { mine.reload() }
-                    mine.data == null -> Loading()
-                    mine.data.isEmpty() -> MutedText("No projects yet.")
-                    else -> mine.data.forEach { j -> JobCard(j) { nav.go("project/${j.id}") } }
-                }
+    val choices = if(client) listOf("active" to "Active","history" to "History","all" to "All","drafts" to "Drafts") else listOf("available" to "Available","mine" to "My work","history" to "History")
+    var tab by remember(me.id,client,initialTab) { mutableStateOf(initialTab?.takeIf { v -> choices.any { it.first == v } } ?: choices.first().first) }
+    val jobs = load(me.id,client) { if(client) Repo.myClientJobs() else Repo.myEditorJobs() }
+    val open = load(me.id,client) { if(client) emptyList<Job>() else Repo.openJobs() }
+    val drafts = load(me.id,client) { if(client) Repo.drafts() else emptyList<JobDraft>() }
+    val list = jobs.data.orEmpty()
+    val active = if(client) list.filter { it.homeActive() } else list.filter { it.status in listOf("negotiating","payment-pending","in-progress","delivered") }
+    val history = if(client) list.filterNot { it.homeActive() } else list.filter { it !in active && it.status != "open" }
+    Page(if(client) "My Projects" else "My Jobs",onBack={nav.popBackStack()},bottomBar={MainBottomBar(nav,"jobs")}) {
+        MutedText(if(client) "Everything you hire for, in one place" else "Find work and track your projects")
+        if(client) PrimaryButton("+ Post New Job") { nav.go("postJob") }
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+            choices.forEach { (id,label) ->
+                val count = when(id) { "available" -> open.data?.size; "drafts" -> drafts.data?.size; "all" -> jobs.data?.size; "history" -> jobs.data?.let { history.size }; else -> jobs.data?.let { active.size } }
+                FilterChip(selected=tab==id,onClick={tab=id},label={Text(label + if(count==null) "" else " ($count)")})
             }
-            Spacer(Modifier.height(80.dp))
+        }
+        when(tab) {
+            "available" -> when { open.error != null -> ErrorBox(open.error){open.reload()}; open.data == null -> Loading(); else -> WorkList(me,open.data){j -> nav.go("project/${j.id}")} }
+            "drafts" -> when { drafts.error!=null -> ErrorBox(drafts.error){drafts.reload()}; drafts.data==null -> Loading(); drafts.data.isEmpty() -> CardBox { Text("No drafts",fontWeight=FontWeight.Bold); MutedText("When you save a draft while posting a job, it waits here."); PrimaryButton("Post a job"){nav.go("postJob")} }; else -> { drafts.data.forEach { d -> CardBox(onClick={nav.go("draft/${d.id}")}) {Text(d.data.str("title").ifBlank{d.data.str("category").ifBlank{"Untitled draft"}},fontWeight=FontWeight.Bold); MutedText(d.data.str("description").take(120)); MutedText("Updated ${prettyDate(d.updatedAt)}",12)} }; SecondaryButton("Manage drafts"){nav.go("drafts")} } }
+            else -> when { jobs.error!=null -> ErrorBox(jobs.error){jobs.reload()}; jobs.data==null -> Loading(); else -> { val visible=when(tab){"all"->list;"history"->history;else->active}; if(visible.isEmpty()) CardBox {Text(if(tab=="history") "No finished projects yet" else if(client) "No active projects" else "No active work",fontWeight=FontWeight.Bold); if(client) PrimaryButton("Post a job"){nav.go("postJob")} } else visible.forEach { job -> JobCard(job){nav.go("project/${job.id}")} } } }
         }
     }
 }

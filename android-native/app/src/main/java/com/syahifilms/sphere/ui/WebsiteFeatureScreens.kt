@@ -170,7 +170,7 @@ fun NativePremiumScreen(nav: NavHostController) {
 fun NativePortfolioScreen(nav: NavHostController) {
     val me = AppState.me ?: return
     val ctx = LocalContext.current
-    Page("Portfolio", onBack = { nav.popBackStack() }) {
+    Page("Portfolio", onBack = { nav.popBackStack() }, bottomBar = { if (AppState.editorSide) MainBottomBar(nav,"portfolio") }) {
         GlassPanel(Modifier.fillMaxWidth()) {
             Row(verticalAlignment=Alignment.CenterVertically) {
                 Avatar(me.avatarUrl,me.name,64.dp)

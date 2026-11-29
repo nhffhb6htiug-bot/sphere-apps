@@ -9,6 +9,9 @@ import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -47,10 +50,10 @@ import coil.compose.AsyncImage
 import com.syahifilms.sphere.data.*
 
 // ---------------- theme ----------------
-val Blue: Color get() = if (AppState.darkMode) Color(0xFFC69AFF) else Color(0xFF1657FF)
-val BlueSoft: Color get() = if (AppState.darkMode) Color(0xFF36283E) else Color(0xFFE9F0FF)
-val Bg: Color get() = if (AppState.darkMode) Color(0xFF100C16) else Color(0xFFE8EDF9)
-val Muted: Color get() = if (AppState.darkMode) Color(0xFFC4B7CE) else Color(0xFF6B7280)
+val Blue: Color get() = if (AppState.darkMode) Color(0xFFC69AFF) else Color(0xFF7139E4)
+val BlueSoft: Color get() = if (AppState.darkMode) Color(0xFF36283E) else Color(0xFFF1E8FF)
+val Bg: Color get() = if (AppState.darkMode) Color(0xFF100C16) else Color(0xFFF7E0F1)
+val Muted: Color get() = if (AppState.darkMode) Color(0xFFC4B7CE) else Color(0xFF606780)
 val Danger: Color get() = if (AppState.darkMode) Color(0xFFFFA5B5) else Color(0xFFC62828)
 val Success: Color get() = if (AppState.darkMode) Color(0xFF86DDA3) else Color(0xFF2E7D32)
 val Orange: Color get() = if (AppState.darkMode) Color(0xFFFFC189) else Color(0xFFE67E22)
@@ -180,7 +183,7 @@ fun SphereTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composab
         },
         navigationIcon = {
             if (onBack != null) IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = WebsiteColors.Plum)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = WebsiteColors.Violet)
             }
         },
         actions = actions,
@@ -204,7 +207,7 @@ fun Page(
         bottomBar = bottomBar
     ) { pad ->
         Box(Modifier.padding(pad).fillMaxSize()
-            .background(WebsiteColors.Backdrop)) {
+            .background(if (title == "Sphere" && hideTopBar && AppState.clientSide) WebsiteColors.ClientBackdrop else WebsiteColors.Backdrop)) {
             Column(
                 Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                     .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -220,36 +223,42 @@ fun MainBottomBar(nav: NavHostController, current: String) {
     val items = listOf<Triple<String, String, ImageVector>>(
         Triple("home", "Home", Icons.Outlined.Home),
         Triple("chats", "Chat", Icons.Outlined.ChatBubbleOutline),
-        Triple("jobs", if (isClient) "Projects" else "Jobs",
-            if (isClient) Icons.Outlined.FolderOpen else Icons.Outlined.WorkOutline),
+        Triple(if (isClient) "jobs" else "portfolio", if (isClient) "Projects" else "Portfolio", Icons.Outlined.FolderOpen),
         Triple("profile", "Profile", Icons.Outlined.PersonOutline)
     )
-    NavigationBar(
-        modifier = Modifier.padding(horizontal=12.dp, vertical=5.dp)
-            .clip(RoundedCornerShape(30.dp))
-            .border(1.dp, SphereBorder, RoundedCornerShape(30.dp)),
-        containerColor = SphereSurface,
-        tonalElevation = 5.dp
-    ) {
-        items.forEach { (route, label, icon) ->
-            NavigationBarItem(
-                selected = current == route,
-                onClick = {
-                    if (current != route) nav.navigate(route) {
-                        popUpTo("home")
-                        launchSingleTop = true
+    val unread = load(AppState.me?.id, current) { Repo.unreadByUser().values.sum() }
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 13.dp, vertical = 5.dp), contentAlignment = Alignment.Center) {
+        Row(
+            Modifier.widthIn(max = 414.dp).fillMaxWidth().shadow(6.dp, RoundedCornerShape(26.dp))
+                .clip(RoundedCornerShape(26.dp)).background(WebsiteColors.Glass)
+                .border(1.5.dp, SphereBorder, RoundedCornerShape(26.dp)).padding(horizontal = 6.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically
+        ) {
+            items.forEach { (route, label, icon) ->
+                val selected = current == route
+                val shape = RoundedCornerShape(20.dp)
+                Column(
+                    Modifier.weight(1f).heightIn(min = 48.dp).clip(shape)
+                        .then(if (selected) Modifier.background(Brush.linearGradient(
+                            if (AppState.darkMode) listOf(BlueSoft, Color(0xFF56314F))
+                            else listOf(Color.White, Color(0xFFF4E0FF), Color(0xFFE7CEFB)))) else Modifier)
+                        .selectable(selected = selected, role = Role.Tab, onClick = {
+                            if (!selected) nav.navigate(route) { popUpTo("home"); launchSingleTop = true }
+                        }).padding(vertical = 4.dp, horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center
+                ) {
+                    BadgedBox(badge = {
+                        val count = unread.data ?: 0
+                        if (route == "chats" && count > 0) Badge(containerColor = Color(0xFFEA497B)) { Text(if (count > 99) "99+" else count.toString(), color = Color.White) }
+                    }) {
+                        Icon(icon, contentDescription = null, modifier = Modifier.size(21.dp),
+                            tint = if (selected) WebsiteColors.Violet else WebsiteColors.Muted)
                     }
-                },
-                icon = { Icon(icon, label) },
-                label = { Text(label, fontSize=11.sp) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = WebsiteColors.Violet,
-                    selectedTextColor = WebsiteColors.Violet,
-                    indicatorColor = if (AppState.darkMode) BlueSoft else Color(0xFFF1D9FF),
-                    unselectedIconColor = WebsiteColors.Muted,
-                    unselectedTextColor = WebsiteColors.Muted
-                )
-            )
+                    Spacer(Modifier.height(2.dp))
+                    Text(label, fontSize = 10.sp, maxLines = 1, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) WebsiteColors.Violet else WebsiteColors.Muted)
+                }
+            }
         }
     }
 }
