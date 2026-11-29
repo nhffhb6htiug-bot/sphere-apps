@@ -53,3 +53,5 @@ Web reference main 55acadb69373b0c75c5e4c628d227de191484807 (index.html.html). A
 
 ## Phase 8 — v2.2.17
 Added server-authorized last-seen read and privacy switch, foreground heartbeat, encrypted per-account/per-conversation text outbox with stable UUID retry and server moderation, AI shortcuts/retry and AI-to-draft, server-backed revision/change request listing and actions, premium status read. Native checkout deliberately disabled pending verified sandbox, Play payments policy review and adult owner authorization. Exact online realtime presence, full app-wide background queue, media outbox, change request attachment upload, full admin writes, device screenshots and real device verification remain open. No live transactions or production mutations executed.
+
+Added PIN-protected verification approve/reject/reopen and outreach queue mark/unmark, using existing server RPCs; no admin actions executed during development. Remaining admin areas (roles, payout, disputes, moderation, fee review) not implemented here.

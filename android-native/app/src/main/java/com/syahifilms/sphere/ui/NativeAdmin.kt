@@ -6,6 +6,12 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.foundation.text.KeyboardOptions
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.CancellationException
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
@@ -21,7 +27,8 @@ private fun adminProfilesState(p: JSONObject?, videos: Set<String>): String {
     return if (bio && skills && portfolio) "Complete" else if (bio || skills || portfolio) "Partial" else "Incomplete"
 }
 
-/** Read-only native dashboard. Existing server RPCs enforce admin authorization. No privileged changes are performed here. */
+/** Native dashboard; privileged verification actions use existing PIN-protected server RPCs. */
+private data class VerificationAction(val id:String,val name:String,val action:String)
 @Composable
 fun NativeAdminScreen(nav: NavHostController) {
     val me = AppState.me
@@ -36,11 +43,16 @@ fun NativeAdminScreen(nav: NavHostController) {
     var completeness by remember { mutableStateOf("All") }
     var verification by remember { mutableStateOf("All") }
     var queue by remember { mutableStateOf("New") }
+    val ctx=LocalContext.current
+    val scope=rememberCoroutineScope()
+    var selected by remember(me.id) { mutableStateOf<VerificationAction?>(null) }
+    var actionBusy by remember(me.id) { mutableStateOf(false) }
+    var refresh by remember(me.id) { mutableIntStateOf(0) }
     Page("Admin Panel", onBack = { nav.popBackStack() }) {
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("Overview", "Users", "Verification").forEach { t -> FilterChip(selected = tab == t, onClick = { tab = t }, label = { Text(t) }) }
         }
-        MutedText("Read-only native dashboard. Admin changes still require the authorized web workflow and PIN.", 12)
+        MutedText("Verification actions require your authorized admin PIN. Other privileged workflows remain on web.", 12)
         if (tab == "Overview" || tab == "Users") {
             val stats = load(me.id) { JSONObject(Api.rpc("sp_admin_overview", JSONObject())) }
             when {
@@ -98,7 +110,7 @@ fun NativeAdminScreen(nav: NavHostController) {
             }
         }
         if (tab == "Verification") {
-            val queues = load(me.id) {
+            val queues = load(me.id,refresh) {
                 val list = JSONArray(Api.rpc("sp_admin_verifications", JSONObject())).mapObjects { it }
                 val outreach = JSONArray(Api.rpc("sp_admin_editor_outreach_list", JSONObject())).mapObjects { it.str("id") }.toSet()
                 val verified = JSONArray(Api.rpc("sp_admin_profiles", JSONObject().put("p_role", "EDITOR").put("p_verified", true))).mapObjects { it }
@@ -123,13 +135,59 @@ fun NativeAdminScreen(nav: NavHostController) {
                     MutedText("Confirmed fee does not mean verification is approved.", 12)
                     val shown = tabs[queue].orEmpty()
                     if (shown.isEmpty()) MutedText("No editors in this queue")
-                    shown.forEach { u -> CardBox {
-                        Text(u.str("name").ifBlank { u.str("full_name").ifBlank { "Editor" } }, fontWeight = FontWeight.Bold)
+                    shown.forEachIndexed { index,u -> CardBox {
+                        val name=u.str("name").ifBlank { u.str("full_name").ifBlank { "Editor" } }
+                        val id=u.str("id")
+                        Text("${index+1}. $name", fontWeight = FontWeight.Bold)
                         if (queue != "Verified") { KeyValue("Status", u.str("status")); KeyValue("Fee", u.str("fee_status")) }
                         else MutedText("Verified editor")
+                        if(id.isNotBlank() && queue!="Verified") {
+                            if(queue=="Rejected") TextButton(enabled=!actionBusy,onClick={selected=VerificationAction(id,name,"reopen")}){Text("Move to New")}
+                            else {
+                                Row {
+                                    TextButton(enabled=!actionBusy,onClick={selected=VerificationAction(id,name,if(id in data.second) "unmark" else "mark")}){Text(if(id in data.second) "Move to New" else "Mark messaged")}
+                                    TextButton(enabled=!actionBusy,onClick={selected=VerificationAction(id,name,"reject")}){Text("Reject")}
+                                }
+                                TextButton(enabled=!actionBusy,onClick={selected=VerificationAction(id,name,"verify")}){Text("Approve verification")}
+                            }
+                        }
                     } }
                 }
             }
         }
     }
+    selected?.let { item ->
+        var pin by remember(item) { mutableStateOf("") }
+        var note by remember(item) { mutableStateOf("") }
+        val label=when(item.action){"verify"->"Approve verification";"reject"->"Reject application";"reopen"->"Reopen application";"mark"->"Mark messaged";else->"Move to New"}
+        AlertDialog(onDismissRequest={if(!actionBusy)selected=null},title={Text(label)},text={
+            Column {
+                Text("Editor: ${item.name}")
+                MutedText("This changes the real verification queue. Only authorized administrators should confirm.",12)
+                if(item.action=="reject") Field(note,{note=it.take(500)},"Reason shown to editor",minLines=2)
+                OutlinedTextField(pin,{pin=it.take(32)},label={Text("Admin PIN")},singleLine=true,visualTransformation=PasswordVisualTransformation(),keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password))
+            }
+        },confirmButton={
+            TextButton(enabled=!actionBusy && pin.isNotBlank() && (item.action!="reject"||note.isNotBlank()),onClick={
+                val entered=pin;pin="";actionBusy=true
+                scope.launch {
+                    try {
+                        require(Api.userId==me.id && AppState.me?.role=="admin")
+                        when(item.action){
+                            "verify"->Api.rpc("sp_verify_editor",JSONObject().put("p_editor",item.id).put("p_category","").put("p_pin",entered))
+                            "mark","unmark"->Api.rpc("sp_admin_editor_outreach_set",JSONObject().put("p_editor",item.id).put("p_mark",item.action=="mark").put("p_pin",entered))
+                            else->{
+                                Api.rpc("sp_ed_review",JSONObject().put("p_editor",item.id).put("p_action",item.action).put("p_note",note.ifBlank{null}?:JSONObject.NULL).put("p_pin",entered))
+                                if(item.action=="reopen") Api.rpc("sp_admin_editor_outreach_set",JSONObject().put("p_editor",item.id).put("p_mark",false).put("p_pin",entered))
+                            }
+                        }
+                        toast(ctx,"Server confirmed update")
+                    }catch(e:CancellationException){throw e}
+                    catch(_:Exception){toast(ctx,"Update not confirmed. Refresh the queue before retrying. Check admin PIN and permissions.")}
+                    finally{actionBusy=false;selected=null;refresh++}
+                }
+            }){Text(if(actionBusy)"Working…" else "Confirm")}
+        },dismissButton={TextButton(enabled=!actionBusy,onClick={selected=null}){Text("Cancel")}})
+    }
+
 }
