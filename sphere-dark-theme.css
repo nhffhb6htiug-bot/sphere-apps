@@ -440,3 +440,28 @@ html.sphere-dark body .se-earn-back span{color:#fff!important;}
     display:block;max-width:100%;max-height:100%;
   }
 }
+
+
+/* Sphere touch interaction polish — global mobile controls, both light and dark.
+   Keep actual content, chat, project descriptions and editable text selectable.
+   No JS event cancellation: native scrolling and accessible activation remain intact. */
+@media (pointer:coarse) {
+  :is(button, [role="button"], .icon-btn, .topbar-logo, .section-title,
+      .explore-row, .tools-grid, .services-grid, .cl-hello,
+      #bottomNav, .pick-chip, .se-photo-categories, .se-section-head,
+      .se-brand, .help-mini) {
+    -webkit-user-select: none;
+    user-select: none;
+    -webkit-touch-callout: none;
+  }
+  :is(button, [role="button"], .explore-row, .tools-grid, .services-grid,
+      #bottomNav, .topbar-logo, .se-photo-categories) :is(img, svg) {
+    -webkit-user-drag: none;
+    -webkit-touch-callout: none;
+  }
+  :is(input, textarea, [contenteditable]:not([contenteditable="false"])) {
+    -webkit-user-select: text;
+    user-select: text;
+    -webkit-touch-callout: default;
+  }
+}
