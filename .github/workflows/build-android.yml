@@ -96,21 +96,21 @@ jobs:
       # The release signing gate above remains unchanged.
       - name: Build unsigned native release AAB for owner signing
         id: unsigned_bundle
-        if: steps.build.outcome == 'success' && github.ref == 'refs/heads/feat/native-parity-2026-11-24' && env.HAS_RELEASE_SIGNING != 'true'
+        if: steps.build.outcome == 'success' && (github.ref == 'refs/heads/feat/native-parity-2026-11-24' || github.ref == 'refs/heads/build/native-2.2.18-bundle') && env.HAS_RELEASE_SIGNING != 'true'
         working-directory: android-native
         run: |
           ./gradlew bundleRelease --no-daemon --stacktrace --console=plain
           test -s app/build/outputs/bundle/release/app-release.aab
           unzip -tq app/build/outputs/bundle/release/app-release.aab
           mkdir -p ../bundle-output
-          cp app/build/outputs/bundle/release/app-release.aab ../bundle-output/Sphere-native-2.2.13-unsigned.aab
+          cp app/build/outputs/bundle/release/app-release.aab ../bundle-output/Sphere-native-2.2.18-unsigned.aab
 
       - name: Publish unsigned AAB (NOT ready for Play upload)
         if: steps.unsigned_bundle.outcome == 'success'
         uses: actions/upload-artifact@v4
         with:
-          name: Sphere-native-2.2.13-unsigned-AAB
-          path: bundle-output/Sphere-native-2.2.13-unsigned.aab
+          name: Sphere-native-2.2.18-unsigned-AAB
+          path: bundle-output/Sphere-native-2.2.18-unsigned.aab
           if-no-files-found: error
           retention-days: 30
 
