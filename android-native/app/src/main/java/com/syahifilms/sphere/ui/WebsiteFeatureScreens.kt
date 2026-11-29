@@ -152,15 +152,27 @@ fun NativeEscrowScreen(nav: NavHostController) {
 
 @Composable
 fun NativePremiumScreen(nav: NavHostController) {
-    val ctx = LocalContext.current
+    val me=AppState.me ?: return
+    val status=load(me.id) { JSONObject(Api.rpc("sp_my_monetization",JSONObject())) }
     Page("Sphere Premium", onBack = { nav.popBackStack() }) {
         GlassPanel(Modifier.fillMaxWidth()) {
-            Text("💎 Get Premium",fontSize=23.sp,fontWeight=FontWeight.ExtraBold)
+            Text("💎 Sphere Premium",fontSize=23.sp,fontWeight=FontWeight.ExtraBold)
             MutedText("Find verified talent and manage premium jobs with Sphere.")
-            Spacer(Modifier.height(10.dp))
-            Text("Premium options and availability depend on your project.",fontWeight=FontWeight.SemiBold)
-            MutedText("Subscription/payment checkout is not yet built into this native APK. Do not pay from an unverified link.",12)
+            when {
+                status.error != null -> ErrorBox(status.error){status.reload()}
+                status.data == null -> Loading()
+                else -> {
+                    val m=status.data
+                    val sub=m.optJSONObject("subscription")
+                    val config=m.optJSONObject("config")?.optJSONObject("client_premium")
+                    KeyValue("Status",if(m.optBoolean("premium_active")) "Active" else sub?.str("status").orEmpty().ifBlank{"Inactive"})
+                    config?.str("price")?.takeIf{it.isNotBlank()}?.let{KeyValue("Plan price","₹$it")}
+                    sub?.str("current_period_end")?.takeIf{it.isNotBlank()}?.let{KeyValue("Period ends",prettyDate(it))}
+                }
+            }
+            MutedText("Native checkout is not enabled in this test build. No payment will be started here.",12)
         }
+        SecondaryButton("Refresh status"){status.reload()}
         SecondaryButton("Browse editors") { nav.go("editors") }
         SecondaryButton("Help & Support") { nav.go("support") }
     }
@@ -217,6 +229,10 @@ fun NativeEarningsScreen(nav: NavHostController) {
 @Composable
 fun NativeSettingsScreen(nav: NavHostController) {
     val me = AppState.me
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val privacy = load(me?.id) { Api.rpc("sp_my_show_last_seen", JSONObject()).trim() == "true" }
+    var privacyBusy by remember { mutableStateOf(false) }
     Page("Settings",onBack={nav.popBackStack()}) {
         GlassPanel(Modifier.fillMaxWidth()) {
             Text("⚙️ Sphere Settings",fontWeight=FontWeight.ExtraBold,fontSize=19.sp)
@@ -226,6 +242,13 @@ fun NativeSettingsScreen(nav: NavHostController) {
         CardBox(onClick={nav.go("notifications")}) { Text("🔔 Notifications",fontWeight=FontWeight.SemiBold) }
         CardBox(onClick={nav.go("profile")}) { Text("👤 My account",fontWeight=FontWeight.SemiBold) }
         CardBox(onClick={nav.go("support")}) { Text("🆘 Help & Support",fontWeight=FontWeight.SemiBold) }
+        CardBox {
+            Text("Show last seen",fontWeight=FontWeight.SemiBold)
+            when { privacy.error != null -> ErrorBox(privacy.error){privacy.reload()}; privacy.data==null -> Loading(); else -> Switch(checked=privacy.data,enabled=!privacyBusy,onCheckedChange={ value ->
+                scope.launch { privacyBusy=true; try { Api.rpc("sp_set_show_last_seen",JSONObject().put("p_show",value)); privacy.reload() } catch(e:Exception) { toast(ctx,e.message?:"Could not save privacy setting") } finally {privacyBusy=false} }
+            }) }
+            MutedText("Your visibility is enforced by Sphere's server.",12)
+        }
         CardBox {
             Row(Modifier.fillMaxWidth(), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -283,14 +306,16 @@ fun NativeSphereAIScreen(nav: NavHostController) {
     var input by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val messages=remember { mutableStateListOf<Pair<String,String>>() }
+    val messages=remember(me?.id) { mutableStateListOf<Pair<String,String>>() }
+    var failedPrompt by remember { mutableStateOf("") }
     val send: () -> Unit = {
         val prompt=input.trim()
         if(prompt.isNotEmpty() && !busy) {
             input=""
             messages.add("user" to prompt)
+            busy=true
+            failedPrompt=""
             scope.launch {
-                busy=true
                 error=""
                 try {
                     val chat=JSONArray()
@@ -299,9 +324,9 @@ fun NativeSphereAIScreen(nav: NavHostController) {
                     }
                     val response=Api.function("sphere-ai",JSONObject().put("messages",chat))
                     val reply=response.str("reply")
-                    if(reply.isBlank()) error=response.str("error").ifBlank{"Sphere AI could not respond right now"}
+                    if(reply.isBlank()) { error=response.str("error").ifBlank{"Sphere AI could not respond right now"}; failedPrompt=prompt; messages.removeAt(messages.lastIndex) }
                     else messages.add("model" to reply)
-                }catch(e:Exception){error=e.message?:"Sphere AI is unavailable"}
+                }catch(e:Exception){error=e.message?:"Sphere AI is unavailable"; failedPrompt=prompt; if(messages.lastOrNull()==("user" to prompt)) messages.removeAt(messages.lastIndex)}
                 finally{busy=false}
             }
         }
@@ -311,6 +336,10 @@ fun NativeSphereAIScreen(nav: NavHostController) {
             Text("Hi ${me?.firstName ?: "there"}! 👋",fontWeight=FontWeight.Bold)
             MutedText("Ask about editing, portfolios, project descriptions and hiring.")
         }
+        val suggestions=if(AppState.editorSide) listOf("Video hooks","Captions","Thumbnail text","Bid message","Client reply","Revision reply") else listOf("Help me write a job post","Suggest a verified editor","How does payment work?")
+        suggestions.chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(6.dp)) { pair.forEach { prompt -> OutlinedButton(onClick={input=prompt;send()},enabled=!busy,modifier=Modifier.weight(1f)){Text(prompt,fontSize=12.sp)} }; if(pair.size==1) Spacer(Modifier.weight(1f)) }
+        }
         messages.forEach { (role,text) ->
             CardBox {
                 Text(if(role=="user") "You" else "Sphere AI",fontWeight=FontWeight.Bold,
@@ -319,6 +348,21 @@ fun NativeSphereAIScreen(nav: NavHostController) {
             }
         }
         if(error.isNotBlank()) Text(error,color=Color(0xFFB4254E),fontSize=12.sp)
+        if(failedPrompt.isNotBlank()) SecondaryButton("Retry failed message") { input=failedPrompt;send() }
+        if(AppState.clientSide && messages.any{it.first=="model"}) PrimaryButton("Turn this chat into a job draft",enabled=!busy) {
+            busy=true
+            scope.launch {
+                try {
+                    val chat=JSONArray(); messages.takeLast(12).forEach{(role,text)->chat.put(JSONObject().put("role",role).put("text",text))}
+                    val result=Api.function("sphere-ai",JSONObject().put("action","draft_job").put("messages",chat))
+                    val d=result.optJSONObject("draft") ?: throw ApiException(400,"AI could not create a draft")
+                    val id=java.util.UUID.randomUUID().toString()
+                    val draft=JSONObject().put("category",d.str("category")).put("title",d.str("title")).put("description",d.str("description").ifBlank{d.str("details")}).put("budget",d.str("budget")).put("video_length",d.str("video_length")).put("video_format",d.str("video_format")).put("style_notes",d.str("style_notes")).put("ai_assisted",true)
+                    Repo.saveDraft(id,draft)
+                    nav.go("draft/$id")
+                }catch(e:Exception){error=e.message?:"Could not create draft"}finally{busy=false}
+            }
+        }
         if(busy) LinearProgressIndicator(Modifier.fillMaxWidth())
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(value=input,onValueChange={input=it},singleLine=false,maxLines=3,

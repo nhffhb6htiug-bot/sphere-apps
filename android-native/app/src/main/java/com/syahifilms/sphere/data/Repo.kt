@@ -469,16 +469,35 @@ object Repo {
         Api.update("profiles?id=eq.$me", JSONObject().put("full_name", name))
     }
 
-    suspend fun sendMessage(me: Profile, otherId: String, text: String) {
-        try {
-            Api.insert("sp_messages", JSONObject().put("sender_id", me.id).put("receiver_id", otherId).put("text", text))
+    suspend fun sendMessage(me: Profile, otherId: String, text: String, messageId: String = java.util.UUID.randomUUID().toString()) {
+        require(Api.userId == me.id) { "Session changed. Please log in again." }
+        require(java.util.UUID.fromString(messageId).toString() == messageId)
+        val saved = try {
+            Api.insert("sp_messages", JSONObject().put("id", messageId).put("sender_id", me.id).put("receiver_id", otherId).put("text", text))
+                ?: throw ApiException(503, "Message confirmation unavailable")
         } catch (e: ApiException) {
-            if (e.pgCode == "42501" || e.message?.contains("row-level security") == true) {
-                throw ApiException(403, "Message not sent. You cannot message this person right now.")
+            if (e.pgCode == "23505") {
+                // A timed-out request may have succeeded. Only accept the same sender/receiver/id.
+                val prior = Api.selectOne("sp_messages?id=eq.$messageId&sender_id=eq.${me.id}&receiver_id=eq.$otherId&select=id")
+                if (prior != null) return
             }
+            if (e.pgCode == "42501" || e.message?.contains("row-level security") == true)
+                throw ApiException(403, "Message not sent. You cannot message this person right now.")
             throw e
         }
-        notify(listOf(otherId), "New Message", "${me.name}: ${text.take(80)}")
+        // Never put unmoderated text in notifications. The same backend moderation as web is authoritative.
+        if (saved.str("mod_status") == "held") {
+            try { Api.function("sphere-moderate", JSONObject().put("messageId", messageId)) }
+            catch (e: kotlinx.coroutines.CancellationException) { throw e }
+            catch (_: Exception) { }
+        } else if (saved.str("mod_status") != "blocked") {
+            notify(listOf(otherId), "New Message", "You have a new message on Sphere.")
+        }
+    }
+
+    suspend fun lastSeen(otherId: String): String {
+        val result = JSONObject(Api.rpc("sp_last_seen", JSONObject().put("p_other", otherId)))
+        return if (result.optBoolean("visible", false)) result.str("last_seen_at") else ""
     }
 
     // ---------------- saved editors ----------------

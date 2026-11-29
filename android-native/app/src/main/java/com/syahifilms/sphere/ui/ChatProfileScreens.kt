@@ -126,6 +126,46 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
     var searchQuery by remember(otherId) { mutableStateOf("") }
     var threadError by remember(otherId) { mutableStateOf<String?>(null) }
     var initialLoad by remember(otherId) { mutableStateOf(true) }
+    var seen by remember(me.id, otherId) { mutableStateOf("") }
+    var pending by remember(me.id, otherId) { mutableStateOf<List<PendingText>>(emptyList()) }
+    var outboxReady by remember(me.id, otherId) { mutableStateOf(false) }
+    fun savePending(rows: List<PendingText>) {
+        NativeOutbox.write(me.id, otherId, rows)
+        pending = rows
+    }
+    LaunchedEffect(me.id, otherId) {
+        try { pending = NativeOutbox.read(me.id, otherId); outboxReady = true }
+        catch (_: Exception) { toast(ctx, "Could not restore encrypted pending messages. Text sending is paused.") }
+    }
+    LaunchedEffect(me.id, otherId) {
+        while(Api.userId == me.id) {
+            try { seen = Repo.lastSeen(otherId) }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { seen = "" }
+            delay(30000)
+        }
+    }
+    LaunchedEffect(me.id, otherId, outboxReady, pending, blockKnown, blocked) {
+        if(!outboxReady || !blockKnown || blocked || Api.userId != me.id) return@LaunchedEffect
+        val next = pending.firstOrNull { !it.failed } ?: return@LaunchedEffect
+        while(Api.userId == me.id) {
+            try {
+                Repo.sendMessage(me, otherId, next.text, next.id)
+                savePending(pending.filterNot { it.id == next.id })
+                try { messages = Repo.thread(otherId) } catch (_: Exception) { }
+                return@LaunchedEffect
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                val transient = e is java.io.IOException || (e is ApiException && (e.status >= 500 || e.status == 429))
+                if(!transient) {
+                    savePending(pending.map { if(it.id == next.id) it.copy(failed = true) else it })
+                    toast(ctx, "Message not sent. Check access before retrying.")
+                    return@LaunchedEffect
+                }
+                delay(10000)
+            }
+        }
+    }
     val matches = remember(messages, searchQuery) {
         val q = searchQuery.trim()
         if (q.isBlank()) emptyList() else messages.indices.filter { messages[it].preview.contains(q, ignoreCase = true) }
@@ -205,7 +245,7 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                         Spacer(Modifier.width(10.dp))
                         Column {
                             Text(other?.name ?: "Chat", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(roleLine(other), color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
+                            Text(if(seen.isBlank() || blocked) roleLine(other) else "Last seen ${dayOf(seen).lowercase()} at ${timeOf(seen)}", color = Color.White.copy(alpha = 0.85f), fontSize = 12.sp)
                         }
                     }
                 },
@@ -245,25 +285,14 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                     placeholder = { Text(if (sending) "Sending…" else "Type a message…") },
                     modifier = Modifier.weight(1f), shape = RoundedCornerShape(24.dp), maxLines = 4
                 )
-                IconButton(enabled = !sending && text.isNotBlank(), onClick = {
+                IconButton(enabled = !sending && outboxReady && text.isNotBlank() && pending.size < 100, onClick = {
                     val t = text.trim()
-                    scope.launch {
-                        sending = true
-                        try {
-                            Repo.sendMessage(me, otherId, t)
-                            if (text.trim() == t) text = ""
-                            // Polling will pick it up if this read fails; do not claim send failed.
-                            try { messages = Repo.thread(otherId) } catch (_: Exception) { }
-                            // Keep a refresh or scroll failure separate from the completed send.
-                            kotlinx.coroutines.currentCoroutineContext().ensureActive()
-                            if (messages.isNotEmpty()) {
-                                try { listState.scrollToItem(messages.lastIndex) }
-                                catch (e: CancellationException) { throw e }
-                                catch (_: Exception) { }
-                            }
-                        } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(ctx, e.message ?: "Message not sent") }
-                        sending = false
-                    }
+                    try {
+                        savePending(pending + NativeOutbox.newMessage(t))
+                        if (text.trim() == t) text = ""
+                        // Refresh after the queue commits; the encrypted entry survives network failure.
+                        scope.launch { try { messages = Repo.thread(otherId) } catch (_: Exception) { } }
+                    } catch (_: Exception) { toast(ctx, "Could not save pending message. Your text has been kept.") }
                 }) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Blue) }
             }
         }
@@ -279,6 +308,21 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
         }
         if (threadError != null) Text(threadError.orEmpty(), color = Muted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
         if (initialLoad && threadError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if(pending.isNotEmpty()) {
+            CardBox {
+                Text("${pending.size} pending message(s)", fontWeight = FontWeight.Bold)
+                pending.take(5).forEach { item ->
+                    Row(Modifier.fillMaxWidth(), verticalAlignment=Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(item.text, maxLines=2, overflow=TextOverflow.Ellipsis, fontSize=12.sp)
+                            MutedText(if(item.failed) "Not sent" else "Queued — retries while chat is open", 11)
+                        }
+                        if(item.failed) TextButton(onClick={ try { savePending(pending.map { if(it.id==item.id) it.copy(failed=false) else it }) } catch(_:Exception) { toast(ctx,"Could not retry") } }) { Text("Retry") }
+                        if(item.failed) TextButton(onClick={ try { savePending(pending.filterNot { it.id==item.id }) } catch(_:Exception) { toast(ctx,"Could not discard") } }) { Text("Discard") }
+                    }
+                }
+            }
+        }
         LazyColumn(
             state = listState,
             modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),

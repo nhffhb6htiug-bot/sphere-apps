@@ -529,6 +529,7 @@ fun ProjectScreen(nav: NavHostController, id: String) {
             job.status == "delivered" && isEditor -> MutedText("Final submitted ✅ Waiting for client review. For any issue, contact support.")
             job.status == "approved" && isClient && !rated -> RateBox(busy) { stars, review -> act { Repo.rate(job, stars, review); toast(ctx, "Thank you for your review!") } }
         }
+        if ((isClient || isEditor) && job.status in listOf("in-progress","delivered","approved","closed")) NativeRevisionPanel(job,isClient,isEditor,stage,loaded.reload)
         if ((isClient || isEditor) && job.status != "open") {
             SecondaryButton("🚩 Report a problem", Danger) { nav.go("report?job=${job.id}") }
         }
