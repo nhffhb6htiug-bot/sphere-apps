@@ -408,14 +408,14 @@ object Repo {
         val cleared = clearedAt(otherId)
         val q = "sp_messages?or=(and(sender_id.eq.$me,receiver_id.eq.$otherId),and(sender_id.eq.$otherId,receiver_id.eq.$me))" +
             (if (cleared.isNotBlank()) "&created_at=gt.${Api.enc(cleared)}" else "") +
-            "&order=created_at.asc&limit=500&select=*"
-        return Api.select(q).mapObjects { ChatMessage.from(it) }
+            "&order=created_at.desc,id.desc&limit=500&select=*"
+        return Api.select(q).mapObjects { ChatMessage.from(it) }.asReversed()
     }
 
     // ---------------- block / clear chat ----------------
     suspend fun iBlocked(otherId: String): Boolean {
         val me = Api.userId ?: return false
-        return try { Api.select("sp_blocks?blocker_id=eq.$me&blocked_id=eq.$otherId&select=blocked_id").length() > 0 } catch (e: Exception) { false }
+        return Api.select("sp_blocks?blocker_id=eq.$me&blocked_id=eq.$otherId&select=blocked_id").length() > 0
     }
     suspend fun setBlocked(otherId: String, block: Boolean) {
         val me = Api.userId ?: return
@@ -426,7 +426,7 @@ object Repo {
     }
     suspend fun clearedAt(otherId: String): String {
         val me = Api.userId ?: return ""
-        return try { Api.selectOne("sp_chat_clears?user_id=eq.$me&other_id=eq.$otherId&select=cleared_at")?.str("cleared_at") ?: "" } catch (e: Exception) { "" }
+        return Api.selectOne("sp_chat_clears?user_id=eq.$me&other_id=eq.$otherId&select=cleared_at")?.str("cleared_at") ?: ""
     }
     suspend fun clearChat(otherId: String) {
         val me = Api.userId ?: return

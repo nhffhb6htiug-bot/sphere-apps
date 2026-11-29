@@ -44,3 +44,6 @@ Compared against main web source 55acadb69373b0c75c5e4c628d227de191484807.
 - Generic load and splash no longer swallow coroutine cancellation; spinner stops on startup error, original logo remains and retry available.
 - Build concurrency scoped by branch. No release signing, production changes, or Play review submission. Debug APK only for testing.
 - Device tests still required: category filtering, empty list, startup/offline/retry, account switching, Google login, UI and remaining gates above. No assertion of full web parity.
+
+## Phase 6 — v2.2.15 (2026-11-29)
+Compared web conversation search and native chat. Added in-conversation search and match highlighting; query latest 500 rather than oldest 500, chronological display; avoid forced scroll while reading earlier messages; display fetch errors and gate composer until block status is known; propagate clear-state read errors rather than redisplaying cleared history. Native build/device validation pending. This is not full web parity. Payment checkout, revisions/change requests, presence, offline queue, full admin actions and UI comparison remain open. No production data or submitted Play release changed.

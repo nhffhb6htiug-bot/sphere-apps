@@ -3,6 +3,8 @@
 package com.syahifilms.sphere.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.clickable
@@ -117,8 +119,19 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
     var infoOpen by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     var confirmBlock by remember { mutableStateOf(false) }
-    var blocked by remember { mutableStateOf(false) }
-    LaunchedEffect(otherId) { blocked = Repo.iBlocked(otherId) }
+    var blocked by remember(otherId) { mutableStateOf(false) }
+    var blockKnown by remember(otherId) { mutableStateOf(false) }
+    var searchOpen by remember(otherId) { mutableStateOf(false) }
+    var searchQuery by remember(otherId) { mutableStateOf("") }
+    var threadError by remember(otherId) { mutableStateOf<String?>(null) }
+    var initialLoad by remember(otherId) { mutableStateOf(true) }
+    val matches = remember(messages, searchQuery) {
+        val q = searchQuery.trim()
+        if (q.isBlank()) emptyList() else messages.indices.filter { messages[it].preview.contains(q, ignoreCase = true) }
+    }
+    LaunchedEffect(searchQuery, matches.firstOrNull()) {
+        if (searchOpen && matches.isNotEmpty()) listState.animateScrollToItem(matches.first())
+    }
 
     val pickMedia = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia()
@@ -159,13 +172,26 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
     }
 
     LaunchedEffect(otherId) {
-        try { other = Repo.profile(otherId) } catch (e: Exception) { }
-        while (true) {                       // refresh every 4 seconds while this screen is open
-            try { messages = Repo.thread(otherId); Repo.markRead(otherId) } catch (e: Exception) { }
+        try { other = Repo.profile(otherId) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+        while (true) {
+            try {
+                blocked = Repo.iBlocked(otherId)
+                blockKnown = true
+                val previousLast = messages.lastOrNull()?.id
+                val nearEnd = initialLoad || (listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1) >= messages.lastIndex - 1
+                val fresh = Repo.thread(otherId)
+                messages = fresh
+                threadError = null
+                initialLoad = false
+                if (!searchOpen && nearEnd && fresh.isNotEmpty() && previousLast != fresh.last().id) {
+                    listState.scrollToItem(fresh.lastIndex)
+                }
+                Repo.markRead(otherId)
+            } catch (e: CancellationException) { throw e }
+            catch (_: Exception) { threadError = "Unable to refresh messages. Retrying…" }
             delay(4000)
         }
     }
-    LaunchedEffect(messages.size) { if (messages.isNotEmpty()) listState.animateScrollToItem(messages.size - 1) }
 
     Scaffold(
         containerColor = Bg,
@@ -186,6 +212,7 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                     Box {
                         IconButton(onClick = { menuOpen = true }) { Text("⋮", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
                         DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            DropdownMenuItem(text = { Text("🔎 Search messages") }, onClick = { menuOpen = false; searchOpen = !searchOpen; if (!searchOpen) searchQuery = "" })
                             DropdownMenuItem(text = { Text("👤 View info") }, onClick = { menuOpen = false; infoOpen = true })
                             DropdownMenuItem(text = { Text("🧹 Clear chat") }, onClick = { menuOpen = false; confirmClear = true })
                             DropdownMenuItem(text = { Text(if (blocked) "✅ Unblock" else "🚫 Block", color = Danger) }, onClick = { menuOpen = false; confirmBlock = true })
@@ -198,7 +225,9 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
             )
         },
         bottomBar = {
-            if (blocked) {
+            if (!blockKnown) {
+                Box(Modifier.fillMaxWidth().background(SphereSurface).navigationBarsPadding().padding(16.dp), contentAlignment = Alignment.Center) { Text("Checking chat access…", color = Muted) }
+            } else if (blocked) {
                 Box(Modifier.fillMaxWidth().background(SphereSurface).navigationBarsPadding().clickable { confirmBlock = true }.padding(16.dp), contentAlignment = Alignment.Center) {
                     Text("You blocked this contact. Tap to unblock.", color = Muted, fontSize = 13.sp)
                 }
@@ -223,17 +252,28 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                             Repo.sendMessage(me, otherId, t)
                             if (text.trim() == t) text = ""
                             // Polling will pick it up if this read fails; do not claim send failed.
-                            try { messages = Repo.thread(otherId) } catch (_: Exception) { }
-                        } catch (e: Exception) { toast(ctx, e.message ?: "Message not sent") }
+                            try { messages = Repo.thread(otherId); if (messages.isNotEmpty()) listState.scrollToItem(messages.lastIndex) } catch (e: CancellationException) { throw e } catch (_: Exception) { }
+                        } catch (e: CancellationException) { throw e } catch (e: Exception) { toast(ctx, e.message ?: "Message not sent") }
                         sending = false
                     }
                 }) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = Blue) }
             }
         }
     ) { pad ->
+        Column(Modifier.padding(pad).fillMaxSize()) {
+        if (searchOpen) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(value = searchQuery, onValueChange = { searchQuery = it.take(200) }, singleLine = true,
+                    label = { Text("Search messages") }, modifier = Modifier.weight(1f))
+                TextButton(onClick = { searchOpen = false; searchQuery = "" }) { Text("Close") }
+            }
+            if (searchQuery.isNotBlank()) Text("${matches.size} matches in loaded messages", modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp), color = Muted, fontSize = 12.sp)
+        }
+        if (threadError != null) Text(threadError.orEmpty(), color = Muted, modifier = Modifier.padding(8.dp), fontSize = 12.sp)
+        if (initialLoad && threadError == null) LinearProgressIndicator(Modifier.fillMaxWidth())
         LazyColumn(
             state = listState,
-            modifier = Modifier.padding(pad).fillMaxSize().padding(horizontal = 12.dp),
+            modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(vertical = 10.dp)
         ) {
@@ -249,7 +289,9 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                 Box(Modifier.fillMaxWidth(), contentAlignment = if (mine) Alignment.CenterEnd else Alignment.CenterStart) {
                     Column(
                         Modifier.widthIn(max = 290.dp).clip(RoundedCornerShape(16.dp))
-                            .background(if (mine) SphereActionFill else SphereSurface).padding(horizontal = 10.dp, vertical = 7.dp)
+                            .background(if (mine) SphereActionFill else SphereSurface)
+                            .then(if (i in matches && searchOpen) Modifier.border(2.dp, Blue, RoundedCornerShape(16.dp)) else Modifier)
+                            .padding(horizontal = 10.dp, vertical = 7.dp)
                     ) {
                         if (m.mediaPath.isNotBlank() && m.mediaType in listOf("image", "video", "audio")) {
                             val mime = when (m.mediaType) { "image" -> "image/jpeg"; "video" -> "video/mp4"; else -> "audio/mpeg" }
@@ -263,6 +305,7 @@ fun ChatScreen(nav: NavHostController, otherId: String) {
                     }
                 }
             }
+        }
         }
     }
     if (infoOpen) AlertDialog(
