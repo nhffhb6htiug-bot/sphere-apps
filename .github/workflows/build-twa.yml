@@ -1,0 +1,52 @@
+name: Build Sphere TWA preview
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "android-twa/**"
+      - ".github/workflows/build-twa.yml"
+      - "scripts/build-production.cjs"
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Verify production web build publishes asset links
+        run: |
+          npm install --ignore-scripts
+          npm run build
+          node -e "const a=require('./dist/.well-known/assetlinks.json'); if(!a.some(x=>x.target?.package_name==='com.syahifilms.sphere'))process.exit(1)"
+      - name: Set up Android SDK
+        run: |
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
+          yes | "$SDKMANAGER" --licenses >/dev/null || true
+          "$SDKMANAGER" --install "platforms;android-36" "build-tools;36.0.0"
+      - name: Compile isolated preview APK and unsigned release AAB
+        run: |
+          chmod +x android-native/gradlew
+          ./android-native/gradlew -p android-twa :app:assembleDebug :app:bundleRelease --no-daemon --stacktrace
+          mkdir -p twa-output
+          cp android-twa/app/build/outputs/apk/debug/app-debug.apk twa-output/Sphere-TWA-2.3.0-preview.apk
+          cp android-twa/app/build/outputs/bundle/release/app-release.aab twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs twa-output/Sphere-TWA-2.3.0-preview.apk
+          unzip -tq twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sphere-TWA-preview-APK
+          path: twa-output/Sphere-TWA-2.3.0-preview.apk
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Sphere-TWA-UNSIGNED-AAB
+          path: twa-output/Sphere-TWA-2.3.0-UNSIGNED.aab
+          if-no-files-found: error
