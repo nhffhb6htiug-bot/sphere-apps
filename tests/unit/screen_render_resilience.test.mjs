@@ -10,16 +10,15 @@ const end = html.indexOf('\nasync function navInner(', start);
 assert.ok(start >= 0 && end > start, 'screen deadline helper must exist');
 const source = html.slice(start, end);
 
-function harness(){
+function harness(expectedMs=15000, gate=async()=>({ok:true})){
   let timerFn = null, cleared = [];
   const context = {
-    Promise,
-    String,
-    setTimeout(fn, ms){ assert.equal(ms, 15000); timerFn = fn; return 7; },
+    Promise, String, routeGate: gate,
+    setTimeout(fn, ms){ assert.equal(ms, expectedMs); timerFn = fn; return 7; },
     clearTimeout(id){ cleared.push(id); }
   };
-  vm.runInNewContext(source + '\nglobalThis.run = sphereRenderScreen;', context);
-  return { run: context.run, fire(){ assert.ok(timerFn); timerFn(); }, cleared };
+  vm.runInNewContext(source + '\nglobalThis.run = sphereRenderScreen; globalThis.runGate = sphereRouteGate;', context);
+  return { run: context.run, runGate: context.runGate, fire(){ assert.ok(timerFn); timerFn(); }, cleared };
 }
 
 test('fast screen renders normally and clears its deadline timer', async()=>{
@@ -56,4 +55,22 @@ test('client dashboard dependent reads are launched together after the jobs list
   assert.match(body, /sb\.from\('sp_applications'\)/);
   assert.match(body, /getProfilesByIds\(edIds\)/);
   assert.match(body, /loadWorkFor\(workIds\)/);
+});
+
+
+test('route access timeout fails closed instead of opening a protected route', async()=>{
+  const h = harness(12000, () => new Promise(()=>{}));
+  const pending = h.runGate('profile');
+  h.fire();
+  const result = await pending;
+  assert.deepEqual(JSON.parse(JSON.stringify(result)), {ok:false, timedOut:true});
+  assert.deepEqual(h.cleared, [7]);
+});
+
+test('fast route access result is preserved', async()=>{
+  const h = harness(12000, async()=>({ok:true, role:'client'}));
+  const result = await h.runGate('home');
+  assert.equal(result.ok, true);
+  assert.equal(result.role, 'client');
+  assert.deepEqual(h.cleared, [7]);
 });
