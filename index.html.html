@@ -5499,6 +5499,13 @@ const SP_LAUNCH_BRAND_HTML='<div class="sp-launch-brand-intro" aria-hidden="true
 let SPHERE_SPLASH_ATTEMPT=0;
 SCREENS.splash = () => {
   const attempt=++SPHERE_SPLASH_ATTEMPT;
+  // Keep the branded splash visible for at least 4 seconds, even when auth restores instantly.
+  const splashMinVisibleUntil=Date.now()+4000;
+  const waitForSplashMinimum=async()=>{
+    const remaining=splashMinVisibleUntil-Date.now();
+    if(remaining>0) await new Promise(resolve=>setTimeout(resolve,remaining));
+    return attempt===SPHERE_SPLASH_ATTEMPT && currentScreenName==='splash';
+  };
   let hasSavedPage=false;
   try{hasSavedPage=!!sphereGetSavedRouteRaw();}catch(e){}
   // Show the premium split-logo animation on every launch; it never delays auth restoration.
@@ -5507,18 +5514,18 @@ SCREENS.splash = () => {
   setTimeout(async () => {
     if(attempt!==SPHERE_SPLASH_ATTEMPT || currentScreenName!=='splash')return;
     try {
-      if(IS_RECOVERY){ await nav('resetPassword'); return; }
+      if(IS_RECOVERY){ if(await waitForSplashMinimum()) await nav('resetPassword'); return; }
       const user=await fetchAndSetCurrentUser();
       if(attempt!==SPHERE_SPLASH_ATTEMPT || currentScreenName!=='splash')return;
       if(user){
         const resume=(!PENDING_CHAT&&!PENDING_OPEN)?sphereGetReloadPage(user):null;
-        await nav(resume?resume.screen:sphereEntryScreen(user),resume&&resume.data);
+        if(await waitForSplashMinimum()) await nav(resume?resume.screen:sphereEntryScreen(user),resume&&resume.data);
         return;
       }
       const {data:{user:authUser}}=await sb.auth.getUser();
       if(attempt!==SPHERE_SPLASH_ATTEMPT || currentScreenName!=='splash')return;
-      if(authUser){pendingAuthUser=authUser;await nav('chooseRole');return;}
-      await nav('onboard1');
+      if(authUser){pendingAuthUser=authUser;if(await waitForSplashMinimum())await nav('chooseRole');return;}
+      if(await waitForSplashMinimum()) await nav('onboard1');
     }catch(e){
       if(attempt!==SPHERE_SPLASH_ATTEMPT || currentScreenName!=='splash')return;
       console.warn('Sphere startup could not finish',e);
