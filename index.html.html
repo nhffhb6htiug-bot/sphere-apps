@@ -2666,6 +2666,11 @@ body.sphere-editor-refresh[data-sphere-screen="portfolio"] .se-page-brand img{bo
 #chatBox .chat-bubble.bulk-selected{outline:3px solid #7c3aed!important;outline-offset:2px;position:relative;}
 body.bulk-msg-selecting #chatBox .chat-bubble{cursor:pointer;}
 
+
+/* Part 4: preserve chat text exactly — ASCII art, repeated spaces and line breaks */
+.chat-bubble .chat-text{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal;tab-size:4;max-width:100%;font:inherit;line-height:inherit;}
+.chat-bubble{overflow-wrap:anywhere;}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -6963,7 +6968,7 @@ function bubbleHtml(m, meId){
   MSG_INDEX.set(String(m.id), { mine, text: m.text || '', media: m.media_type || '' });
   const quote = m.reply_to ? replyQuoteHtml(String(m.reply_to)) : '';
   const tag = m.job_id && typeof currentChatJob !== 'undefined' && !currentChatJob ? `<small class="msg-proj" onclick="openProjectChat('${esc(m.job_id)}', '${esc(mine ? m.receiver_id : m.sender_id)}')">📁 ${'SPH-' + String(m.job_id).replace(/-/g, '').slice(0, 6).toUpperCase()}</small>` : '';
-  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div>${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span></div>`;
+  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div class="chat-text">${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span></div>`;
 }
 let lastChatDay = '';
 function withDay(m, meId){
@@ -7467,8 +7472,8 @@ function sendMsg(){
   const input=document.getElementById('chatInput');
   const user=getCurrentUser();
   if(!input || !user || !currentChatWith) return;
-  const text=input.value.trim();
-  if(!text) return;
+  const text=String(input.value || '');
+  if(!text.trim()) return;
   const id=chatClientUuid();  // Client UUID also makes manual retries idempotent.
   const tempId='pending-'+(++CHAT_DRAFT_ID);
   const ctx={tempId,senderId:user.id,receiverId:currentChatWith,jobId:currentChatJob};
@@ -7512,7 +7517,7 @@ async function sendChatMedia(input){
   try {
     const ext = (f.name.split('.').pop() || (kind === 'image' ? 'jpg' : 'mp4')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5);
     const path = await uploadChatFile(f, ext, f.type);
-    const caption = (document.getElementById('chatInput').value || '').trim();
+    const caption = String(document.getElementById('chatInput').value || '');
     if(caption) document.getElementById('chatInput').value = '';
     await insertMessage({ text: caption, media_path: path, media_type: kind, media_name: f.name.slice(0, 80) });
   } catch(e){ alert('Upload failed: ' + (e.message || e)); }
