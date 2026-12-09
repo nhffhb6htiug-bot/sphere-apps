@@ -5,7 +5,7 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const html = fs.readFileSync('index.html.html', 'utf8');
-const start = html.indexOf('async function sphereRenderScreen(');
+const start = html.indexOf('function sphereRetryMarkup(');
 const end = html.indexOf('\nasync function navInner(', start);
 assert.ok(start >= 0 && end > start, 'screen deadline helper must exist');
 const source = html.slice(start, end);
