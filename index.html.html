@@ -2671,6 +2671,10 @@ body.bulk-msg-selecting #chatBox .chat-bubble{cursor:pointer;}
 .chat-bubble .chat-text{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal;tab-size:4;max-width:100%;font:inherit;line-height:inherit;}
 .chat-bubble{overflow-wrap:anywhere;}
 
+
+.chat-input-bar textarea.chat-textarea{display:block;flex:1;min-width:0;min-height:40px;max-height:110px;height:40px;resize:none;overflow-y:auto;box-sizing:border-box;border:0;outline:0;border-radius:22px;padding:10px 13px;background:#f1f3f5;color:var(--text);font:inherit;font-size:15px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;}
+.chat-input-bar textarea.chat-textarea::placeholder{color:#8a8f98;}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -7235,8 +7239,9 @@ SCREENS.chatThread = async () => {
   </div>
   <div class="chat-input-bar">
     <button class="chat-tool" aria-label="Attach a photo or video" title="Photo or video" onpointerdown="event.preventDefault()" onclick="togglePanel('attachSheet', event)">📎</button>
-    <input id="chatInput" placeholder="Type a message..." maxlength="2000" enterkeyhint="send" autocomplete="off" aria-label="Message"
-      onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){ event.preventDefault(); sendMsg(); }" oninput="chatTyping()">
+    <textarea id="chatInput" class="chat-textarea" placeholder="Type a message..." maxlength="2000" rows="1" enterkeyhint="send" autocomplete="off" aria-label="Message"
+      onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){ event.preventDefault(); sendMsg(); }"
+      oninput="chatTyping(); this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,110)+'px';"></textarea>
     <div class="rec-bar" id="recBar"><span class="rec-dot"></span><span id="recTime">0:00</span><span class="muted" style="font-weight:400;">Recording…</span>
       <button class="chat-tool" title="Cancel" style="color:#c62828 !important; margin-left:auto;" onclick="stopVoice(false)">✕</button></div>
     <button id="sendBtn" title="Send" aria-label="Send" onpointerdown="event.preventDefault()" onclick="recording() ? stopVoice(true) : sendMsg()">➤</button>
