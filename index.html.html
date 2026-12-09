@@ -2630,6 +2630,51 @@ body.sphere-editor-refresh[data-sphere-screen="home"] .se-ai-entry{display:flex;
 .portfolio-filter-scope .pf-entry[hidden],.portfolio-filter-scope .pf-no-matches[hidden]{display:none!important}
 .portfolio-filter-scope .pf-no-matches{padding:18px 12px;text-align:center;color:#6d6480}
 body.sphere-editor-refresh[data-sphere-screen="portfolio"] .se-page-brand img{border-radius:11px;object-fit:contain}
+
+/* SPHERE CHAT PART 2 — compact WhatsApp-like header/composer and keyboard viewport */
+.chat-head{gap:7px;padding:5px 7px;padding-top:calc(5px + env(safe-area-inset-top,0px));}
+.chat-head .ch-back,.chat-head .ch-more{min-width:38px;height:38px;}
+.chat-head .avatar{width:36px!important;height:36px!important;flex:0 0 36px;font-size:16px;}
+.chat-head .ch-name b{font-size:15px;line-height:1.2;}
+.chat-head .ch-name small{font-size:11px;line-height:1.25;display:block;}
+.chat-warn{flex-basis:calc(100% + 14px);margin:-2px -7px -5px;padding:3px 0;font-size:10px;line-height:14px;}
+.chat-warn span{animation-duration:22s;}
+.chat-input-bar{padding:5px 9px calc(5px + env(safe-area-inset-bottom,0px));gap:7px;}
+.chat-input-bar input{height:40px;padding:8px 12px;font-size:15px;}
+.chat-input-bar #sendBtn{flex-basis:42px;width:42px;height:42px;font-size:17px;}
+.chat-input-bar .chat-tool{flex-basis:34px;height:38px!important;font-size:18px;}
+#chatBox{padding-top:calc(84px + env(safe-area-inset-top,0px))!important;padding-bottom:76px!important;overscroll-behavior:contain;}
+.reply-bar,.emoji-panel,.attach-sheet{bottom:calc(54px + env(safe-area-inset-bottom,0px));}
+@media(max-width:600px){
+ .chat-head{max-width:100%;}
+ .chat-input-bar{max-width:100%;}
+}
+@media(max-height:500px){
+ .chat-head{padding-top:calc(3px + env(safe-area-inset-top,0px));padding-bottom:3px;}
+ .chat-head .ch-back,.chat-head .ch-more{height:34px;min-width:34px;}
+ .chat-head .avatar{width:32px!important;height:32px!important;flex-basis:32px;}
+ .chat-warn{padding:2px 0;line-height:12px;}
+}
+
+
+/* Part 3: WhatsApp-style multi-message selection */
+.bulk-msg-bar{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:calc(100% - 20px);max-width:460px;min-height:48px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:6px 10px;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:9400;color:#222;}
+.bulk-msg-bar button{border:0;background:transparent;padding:8px;font-size:16px;cursor:pointer;}
+.bulk-msg-bar b{font-size:14px;}.bulk-msg-bar span{flex:1;}
+.bulk-msg-bar .bulk-delete{color:#c62828;font-weight:700;white-space:nowrap;}
+.bulk-msg-bar button:disabled{opacity:.55;}
+#chatBox .chat-bubble.bulk-selected{outline:3px solid #7c3aed!important;outline-offset:2px;position:relative;}
+body.bulk-msg-selecting #chatBox .chat-bubble{cursor:pointer;}
+
+
+/* Part 4: preserve chat text exactly — ASCII art, repeated spaces and line breaks */
+.chat-bubble .chat-text{white-space:pre-wrap!important;overflow-wrap:anywhere;word-break:normal;tab-size:4;max-width:100%;font:inherit;line-height:inherit;}
+.chat-bubble{overflow-wrap:anywhere;}
+
+
+.chat-input-bar textarea.chat-textarea{display:block;flex:1;min-width:0;min-height:40px;max-height:110px;height:40px;resize:none;overflow-y:auto;box-sizing:border-box;border:0;outline:0;border-radius:22px;padding:10px 13px;background:#f1f3f5;color:var(--text);font:inherit;font-size:15px;line-height:20px;white-space:pre-wrap;overflow-wrap:anywhere;}
+.chat-input-bar textarea.chat-textarea::placeholder{color:#8a8f98;}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -4369,6 +4414,7 @@ function openMsgMenu(id){
   const m = document.createElement('div'); m.id = 'msgMenu'; m.className = 'msg-menu'; m.setAttribute('role', 'menu');
   m.innerHTML = `<button role="menuitem" onclick="closeMsgMenu(); startReply('${esc(String(id))}')">↩️ Reply</button>
     ${x.text ? `<button role="menuitem" onclick="copyMsg('${esc(String(id))}')">📋 Copy</button>` : ''}
+    <button role="menuitem" onclick="startBulkSelect('${esc(String(id))}')">☑️ Select messages</button>
     <button role="menuitem" class="danger" onclick="askDeleteForMe('${esc(String(id))}')">🗑️ Delete for me</button>`;
   document.body.appendChild(back); document.body.appendChild(m);
 }
@@ -4376,6 +4422,66 @@ async function copyMsg(id){
   const x = MSG_INDEX.get(String(id)); closeMsgMenu(); if(!x || !x.text) return;
   try { await navigator.clipboard.writeText(x.text); } catch(e) {}
 }
+
+/* Multi-select messages and hide them for the current user only. */
+let BULK_SELECTED_MSGS = new Set();
+function renderBulkSelectBar(){
+  let bar=document.getElementById('bulkMsgBar');
+  if(!BULK_SELECTED_MSGS.size){if(bar)bar.remove();document.querySelectorAll('#chatBox .chat-bubble.bulk-selected').forEach(e=>e.classList.remove('bulk-selected'));return;}
+  if(!bar){bar=document.createElement('div');bar.id='bulkMsgBar';bar.className='bulk-msg-bar';document.body.appendChild(bar);}
+  bar.innerHTML='<button type="button" aria-label="Cancel selection" onclick="cancelBulkSelect()">✕</button><b>'+BULK_SELECTED_MSGS.size+' selected</b><span></span><button type="button" class="bulk-delete" onclick="confirmBulkDelete()">🗑️ Delete</button>';
+}
+function startBulkSelect(id){
+  closeMsgMenu();BULK_SELECTED_MSGS=new Set();toggleBulkMessage(id);document.body.classList.add('bulk-msg-selecting');
+}
+function toggleBulkMessage(id){
+  id=String(id);const el=document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(id)+'"]');if(!el)return;
+  if(BULK_SELECTED_MSGS.has(id)){BULK_SELECTED_MSGS.delete(id);el.classList.remove('bulk-selected');}
+  else{BULK_SELECTED_MSGS.add(id);el.classList.add('bulk-selected');}
+  if(!BULK_SELECTED_MSGS.size){cancelBulkSelect();return;}
+  renderBulkSelectBar();
+}
+function cancelBulkSelect(){
+  BULK_SELECTED_MSGS.clear();document.body.classList.remove('bulk-msg-selecting');
+  document.querySelectorAll('#chatBox .chat-bubble.bulk-selected').forEach(e=>e.classList.remove('bulk-selected'));
+  const bar=document.getElementById('bulkMsgBar');if(bar)bar.remove();
+}
+function confirmBulkDelete(){
+  if(!BULK_SELECTED_MSGS.size)return;
+  const count=BULK_SELECTED_MSGS.size;
+  if(!confirm('Delete '+count+' selected message'+(count===1?'':'s')+' from your screen only? The other person and Sphere team will still see them.'))return;
+  deleteSelectedMessages();
+}
+async function deleteSelectedMessages(){
+  const u=getCurrentUser();if(!u)return;
+  const ids=Array.from(BULK_SELECTED_MSGS).filter(id=>!HIDDEN_MSGS.has(id));
+  const btn=document.querySelector('#bulkMsgBar .bulk-delete');if(btn){btn.disabled=true;btn.textContent='Deleting…';}
+  try{
+    for(let i=0;i<ids.length;i+=100){
+      const rows=ids.slice(i,i+100).map(message_id=>({user_id:u.id,message_id}));
+      if(!rows.length)continue;
+      const {error}=await sb.from('sp_msg_hidden').upsert(rows,{onConflict:'user_id,message_id',ignoreDuplicates:true});
+      if(error)throw error;
+    }
+    ids.forEach(id=>HIDDEN_MSGS.add(id));
+    BULK_SELECTED_MSGS.forEach(id=>{
+      const el=document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(id)+'"]');
+      if(el){const row=el.closest('.chat-row')||el;row.remove();}
+      if(REPLY_TO && REPLY_TO.id===id)clearReply();
+    });
+    cancelBulkSelect();
+  }catch(e){
+    if(btn){btn.disabled=false;btn.textContent='🗑️ Retry delete';}
+    alert('Some messages could not be deleted. Please try again. Your remaining messages have not been intentionally removed.');
+  }
+}
+document.addEventListener('click',function(e){
+  const bubble=e.target.closest&&e.target.closest('#chatBox .chat-bubble');
+  if(!bubble||!document.body.classList.contains('bulk-msg-selecting'))return;
+  if(e.target.closest('a,button,video,audio,.msg-quote,.chat-img'))return;
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+  toggleBulkMessage(bubble.dataset.id);
+},true);
 function askDeleteForMe(id){
   const m = document.getElementById('msgMenu'); if(!m) return;
   m.innerHTML = `<div style="padding:14px 18px; font-size:14px; color:var(--muted);">Delete this message only from your screen? The other person and the Sphere team still see it.</div>
@@ -4397,7 +4503,7 @@ async function deleteForMe(id){
   const cancel = () => { if(t){ clearTimeout(t); t = null; } };
   document.addEventListener('touchstart', (e) => {
     const b = e.target.closest && e.target.closest('#chatBox .chat-bubble'); cancel();
-    if(!b || e.touches.length !== 1 || e.target.closest('.msg-quote, .chat-img, video, a, audio')) return;
+    if(document.body.classList.contains('bulk-msg-selecting') || !b || e.touches.length !== 1 || e.target.closest('.msg-quote, .chat-img, video, a, audio')) return;
     target = b; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
     t = setTimeout(() => { t = null; openMsgMenu(target.dataset.id); }, 550);
   }, { passive: true });
@@ -6866,7 +6972,7 @@ function bubbleHtml(m, meId){
   MSG_INDEX.set(String(m.id), { mine, text: m.text || '', media: m.media_type || '' });
   const quote = m.reply_to ? replyQuoteHtml(String(m.reply_to)) : '';
   const tag = m.job_id && typeof currentChatJob !== 'undefined' && !currentChatJob ? `<small class="msg-proj" onclick="openProjectChat('${esc(m.job_id)}', '${esc(mine ? m.receiver_id : m.sender_id)}')">📁 ${'SPH-' + String(m.job_id).replace(/-/g, '').slice(0, 6).toUpperCase()}</small>` : '';
-  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div>${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span></div>`;
+  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div class="chat-text">${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span></div>`;
 }
 let lastChatDay = '';
 function withDay(m, meId){
@@ -7091,7 +7197,13 @@ SCREENS.chatThread = async () => {
   lastChatDay = '';
   THREAD_SINCE = (data && data.length) ? data[data.length - 1].created_at : new Date(Date.now() - 60000).toISOString();
   const body = (data || []).map(m => withDay(m, user.id)).join('');
-  scrollChat();
+  // The chat markup is returned below and inserted by navInner after this async
+  // screen builder resolves. Scroll only after the new chat DOM has been painted.
+  // Force the initial position to the newest message; normal incoming-message
+  // handling still respects the reader's current scroll position.
+  setTimeout(() => {
+    if(currentScreenName === 'chatThread' && currentChatWith === other?.id) scrollChat(true);
+  }, 120);
   if(other) setTimeout(() => startChatPresence(other.id), 0);
   return `
   <div class="chat-head" style="flex-wrap:wrap;">
@@ -7127,8 +7239,9 @@ SCREENS.chatThread = async () => {
   </div>
   <div class="chat-input-bar">
     <button class="chat-tool" aria-label="Attach a photo or video" title="Photo or video" onpointerdown="event.preventDefault()" onclick="togglePanel('attachSheet', event)">📎</button>
-    <input id="chatInput" placeholder="Type a message..." maxlength="2000" enterkeyhint="send" autocomplete="off" aria-label="Message"
-      onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){ event.preventDefault(); sendMsg(); }" oninput="chatTyping()">
+    <textarea id="chatInput" class="chat-textarea" placeholder="Type a message..." maxlength="2000" rows="1" enterkeyhint="send" autocomplete="off" aria-label="Message"
+      onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){ event.preventDefault(); sendMsg(); }"
+      oninput="chatTyping(); this.style.height='auto'; this.style.height=Math.min(this.scrollHeight,110)+'px';"></textarea>
     <div class="rec-bar" id="recBar"><span class="rec-dot"></span><span id="recTime">0:00</span><span class="muted" style="font-weight:400;">Recording…</span>
       <button class="chat-tool" title="Cancel" style="color:#c62828 !important; margin-left:auto;" onclick="stopVoice(false)">✕</button></div>
     <button id="sendBtn" title="Send" aria-label="Send" onpointerdown="event.preventDefault()" onclick="recording() ? stopVoice(true) : sendMsg()">➤</button>
@@ -7364,8 +7477,8 @@ function sendMsg(){
   const input=document.getElementById('chatInput');
   const user=getCurrentUser();
   if(!input || !user || !currentChatWith) return;
-  const text=input.value.trim();
-  if(!text) return;
+  const text=String(input.value || '');
+  if(!text.trim()) return;
   const id=chatClientUuid();  // Client UUID also makes manual retries idempotent.
   const tempId='pending-'+(++CHAT_DRAFT_ID);
   const ctx={tempId,senderId:user.id,receiverId:currentChatWith,jobId:currentChatJob};
@@ -7409,7 +7522,7 @@ async function sendChatMedia(input){
   try {
     const ext = (f.name.split('.').pop() || (kind === 'image' ? 'jpg' : 'mp4')).toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5);
     const path = await uploadChatFile(f, ext, f.type);
-    const caption = (document.getElementById('chatInput').value || '').trim();
+    const caption = String(document.getElementById('chatInput').value || '');
     if(caption) document.getElementById('chatInput').value = '';
     await insertMessage({ text: caption, media_path: path, media_type: kind, media_name: f.name.slice(0, 80) });
   } catch(e){ alert('Upload failed: ' + (e.message || e)); }
@@ -13458,6 +13571,34 @@ async function appErrorsCard(){
 })();
 try { localStorage.removeItem('sphereDB'); } catch(e) {}
 nav('splash');
+
+/* Keep the Sphere chat composer above the Android/iOS on-screen keyboard. */
+(function sphereChatVisualViewport(){
+  let raf=0;
+  function sync(){
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(()=>{
+      const bar=document.querySelector('.chat-input-bar');
+      const box=document.getElementById('chatBox');
+      if(!bar||!box)return;
+      const vv=window.visualViewport;
+      const offset=vv?Math.max(0,Math.round(window.innerHeight-(vv.height+vv.offsetTop))):0;
+      bar.style.bottom=offset+'px';
+      const h=Math.ceil(bar.getBoundingClientRect().height);
+      box.style.paddingBottom=(h+offset+12)+'px';
+    });
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',sync,{passive:true});
+    window.visualViewport.addEventListener('scroll',sync,{passive:true});
+  }
+  window.addEventListener('resize',sync,{passive:true});
+  document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='chatInput')setTimeout(sync,80);});
+  document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='chatInput')setTimeout(sync,120);});
+  document.addEventListener('click',e=>{if(e.target&&e.target.closest('.chat-input-bar'))setTimeout(sync,80);});
+  setTimeout(sync,250);
+})();
+
 </script>
 </body>
 </html>
