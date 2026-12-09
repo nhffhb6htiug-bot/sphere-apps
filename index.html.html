@@ -5459,7 +5459,7 @@ SCREENS.splash = () => {
         if(btn)btn.hidden=false;
       }
     }
-  },hasSavedPage?250:(showIntro?3200:1100));
+  },0); // Start auth/session restoration immediately; the brand intro must not delay the app.
   return `<div class="splash-wrap sphere-launch-screen" role="status" aria-live="polite" aria-label="Sphere is loading">
     ${showIntro?SP_LAUNCH_BRAND_HTML:''}
     <div class="sp-loader sp-loader-big" aria-hidden="true"></div>
@@ -8302,7 +8302,7 @@ var PHONE_V = { uid: null, st: null, at: 0 }, PV_POLL = null, PV_POLL_CHECK = nu
 function waRequired(){ return String(SETTINGS.wa_verify_required) === '1'; }
 async function phoneVerifyStatus(force){
   const u = getCurrentUser(); if(!u) return null;
-  const fresh = PHONE_V.uid === u.id && PHONE_V.st && (PHONE_V.st.verified || Date.now() - PHONE_V.at < (PHONE_V.st.required ? 3000 : 300000));
+  const fresh = PHONE_V.uid === u.id && PHONE_V.st && (PHONE_V.st.verified || Date.now() - PHONE_V.at < (PHONE_V.st.required ? 15000 : 300000));
   if(fresh && !force) return PHONE_V.st;
   try {
     const { data, error } = await sb.rpc('sp_phone_verify_status');
