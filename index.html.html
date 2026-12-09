@@ -5274,12 +5274,24 @@ async function nav(screen, data){
   finally { clearTimeout(early); if(NAV_PENDING === k){ NAV_PENDING = null; hideLoadOverlay(); sphereSyncNavLens(); } }
 }
 // A stalled/rejected read must never leave navigation spinning forever.
-async function sphereRenderScreen(result, screen, timeoutMs=15000){
+function sphereRetryMarkup(screen){
   const safeScreen = String(screen || 'home').replace(/[^a-zA-Z0-9_-]/g, '');
-  const retry = '<div class="screen" data-sphere-retry="1" style="padding:28px 18px;text-align:center;">'
+  return '<div class="screen" data-sphere-retry="1" style="padding:28px 18px;text-align:center;">'
     + '<h2>Connection is taking longer than expected</h2>'
     + '<p class="muted" style="margin:10px 0 18px;">Your data has not been changed. Check your connection and try again.</p>'
     + '<button class="btn btn-primary" onclick="nav(\'' + safeScreen + '\')">Try again</button></div>';
+}
+async function sphereRouteGate(screen, timeoutMs=12000){
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(routeGate(screen)).catch(() => ({ok:false, timedOut:true})),
+      new Promise(resolve => { timer = setTimeout(() => resolve({ok:false, timedOut:true}), timeoutMs); })
+    ]);
+  } finally { clearTimeout(timer); }
+}
+async function sphereRenderScreen(result, screen, timeoutMs=15000){
+  const retry = sphereRetryMarkup(screen);
   let timer;
   try {
     return await Promise.race([
@@ -5300,8 +5312,13 @@ async function navInner(screen, data){
   if(screen !== 'chatThread' && chatPresence) stopChatPresence();   // left the chat: stop sharing online status
   const mySeq = ++NAV_SEQ;
   // PART 2: every screen is checked against the user's role before it opens
-  const gate = await routeGate(screen);
+  const gate = await sphereRouteGate(screen, 12000);
   if(mySeq !== NAV_SEQ) return;              // the person already moved on while this was checked
+  if(gate.timedOut){
+    app.innerHTML = sphereRetryMarkup(screen);
+    SP_NAV_RENDERED_SCREEN = screen;
+    return; // Fail closed: never bypass phone verification or project access when the check is slow.
+  }
   if(!gate.ok){
     if(gate.msg) alert(gate.msg);
     if(gate.to && gate.to !== screen) return nav(gate.to);
