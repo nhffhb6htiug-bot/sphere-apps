@@ -4451,8 +4451,8 @@ async function deleteSelectedMessages(){
     for(let i=0;i<ids.length;i+=100){
       const rows=ids.slice(i,i+100).map(message_id=>({user_id:u.id,message_id}));
       if(!rows.length)continue;
-      const {error}=await sb.from('sp_msg_hidden').insert(rows);
-      if(error && !/duplicate|23505/i.test((error.message||'')+(error.code||'')))throw error;
+      const {error}=await sb.from('sp_msg_hidden').upsert(rows,{onConflict:'user_id,message_id',ignoreDuplicates:true});
+      if(error)throw error;
     }
     ids.forEach(id=>HIDDEN_MSGS.add(id));
     BULK_SELECTED_MSGS.forEach(id=>{
@@ -4494,7 +4494,7 @@ async function deleteForMe(id){
   const cancel = () => { if(t){ clearTimeout(t); t = null; } };
   document.addEventListener('touchstart', (e) => {
     const b = e.target.closest && e.target.closest('#chatBox .chat-bubble'); cancel();
-    if(!b || e.touches.length !== 1 || e.target.closest('.msg-quote, .chat-img, video, a, audio')) return;
+    if(document.body.classList.contains('bulk-msg-selecting') || !b || e.touches.length !== 1 || e.target.closest('.msg-quote, .chat-img, video, a, audio')) return;
     target = b; sx = e.touches[0].clientX; sy = e.touches[0].clientY;
     t = setTimeout(() => { t = null; openMsgMenu(target.dataset.id); }, 550);
   }, { passive: true });
