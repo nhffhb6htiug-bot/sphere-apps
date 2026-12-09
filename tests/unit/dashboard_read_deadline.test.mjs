@@ -23,7 +23,7 @@ function harness(){
 
 test('background dashboard read returns immediately when data is ready',async()=>{
   const h=harness();
-  assert.equal(await h.run(Promise.resolve({ok:true}),15000).catch(()=>null), await Promise.resolve({ok:true}).catch(()=>null));
+  const expected={ok:true};\n  assert.equal(await h.run(Promise.resolve(expected),15000),expected);
   assert.deepEqual(h.cleared,[9]);
 });
 
