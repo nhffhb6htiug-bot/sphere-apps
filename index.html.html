@@ -2656,6 +2656,16 @@ body.sphere-editor-refresh[data-sphere-screen="portfolio"] .se-page-brand img{bo
  .chat-warn{padding:2px 0;line-height:12px;}
 }
 
+
+/* Part 3: WhatsApp-style multi-message selection */
+.bulk-msg-bar{position:fixed;top:calc(54px + env(safe-area-inset-top,0px));left:50%;transform:translateX(-50%);width:calc(100% - 20px);max-width:460px;min-height:48px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:6px 10px;background:#fff;border:1px solid var(--border);border-radius:14px;box-shadow:0 8px 24px rgba(0,0,0,.18);z-index:9400;color:#222;}
+.bulk-msg-bar button{border:0;background:transparent;padding:8px;font-size:16px;cursor:pointer;}
+.bulk-msg-bar b{font-size:14px;}.bulk-msg-bar span{flex:1;}
+.bulk-msg-bar .bulk-delete{color:#c62828;font-weight:700;white-space:nowrap;}
+.bulk-msg-bar button:disabled{opacity:.55;}
+#chatBox .chat-bubble.bulk-selected{outline:3px solid #7c3aed!important;outline-offset:2px;position:relative;}
+body.bulk-msg-selecting #chatBox .chat-bubble{cursor:pointer;}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -4395,6 +4405,7 @@ function openMsgMenu(id){
   const m = document.createElement('div'); m.id = 'msgMenu'; m.className = 'msg-menu'; m.setAttribute('role', 'menu');
   m.innerHTML = `<button role="menuitem" onclick="closeMsgMenu(); startReply('${esc(String(id))}')">↩️ Reply</button>
     ${x.text ? `<button role="menuitem" onclick="copyMsg('${esc(String(id))}')">📋 Copy</button>` : ''}
+    <button role="menuitem" onclick="startBulkSelect('${esc(String(id))}')">☑️ Select messages</button>
     <button role="menuitem" class="danger" onclick="askDeleteForMe('${esc(String(id))}')">🗑️ Delete for me</button>`;
   document.body.appendChild(back); document.body.appendChild(m);
 }
@@ -4402,6 +4413,66 @@ async function copyMsg(id){
   const x = MSG_INDEX.get(String(id)); closeMsgMenu(); if(!x || !x.text) return;
   try { await navigator.clipboard.writeText(x.text); } catch(e) {}
 }
+
+/* Multi-select messages and hide them for the current user only. */
+let BULK_SELECTED_MSGS = new Set();
+function renderBulkSelectBar(){
+  let bar=document.getElementById('bulkMsgBar');
+  if(!BULK_SELECTED_MSGS.size){if(bar)bar.remove();document.querySelectorAll('#chatBox .chat-bubble.bulk-selected').forEach(e=>e.classList.remove('bulk-selected'));return;}
+  if(!bar){bar=document.createElement('div');bar.id='bulkMsgBar';bar.className='bulk-msg-bar';document.body.appendChild(bar);}
+  bar.innerHTML='<button type="button" aria-label="Cancel selection" onclick="cancelBulkSelect()">✕</button><b>'+BULK_SELECTED_MSGS.size+' selected</b><span></span><button type="button" class="bulk-delete" onclick="confirmBulkDelete()">🗑️ Delete</button>';
+}
+function startBulkSelect(id){
+  closeMsgMenu();BULK_SELECTED_MSGS=new Set();toggleBulkMessage(id);document.body.classList.add('bulk-msg-selecting');
+}
+function toggleBulkMessage(id){
+  id=String(id);const el=document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(id)+'"]');if(!el)return;
+  if(BULK_SELECTED_MSGS.has(id)){BULK_SELECTED_MSGS.delete(id);el.classList.remove('bulk-selected');}
+  else{BULK_SELECTED_MSGS.add(id);el.classList.add('bulk-selected');}
+  if(!BULK_SELECTED_MSGS.size){cancelBulkSelect();return;}
+  renderBulkSelectBar();
+}
+function cancelBulkSelect(){
+  BULK_SELECTED_MSGS.clear();document.body.classList.remove('bulk-msg-selecting');
+  document.querySelectorAll('#chatBox .chat-bubble.bulk-selected').forEach(e=>e.classList.remove('bulk-selected'));
+  const bar=document.getElementById('bulkMsgBar');if(bar)bar.remove();
+}
+function confirmBulkDelete(){
+  if(!BULK_SELECTED_MSGS.size)return;
+  const count=BULK_SELECTED_MSGS.size;
+  if(!confirm('Delete '+count+' selected message'+(count===1?'':'s')+' from your screen only? The other person and Sphere team will still see them.'))return;
+  deleteSelectedMessages();
+}
+async function deleteSelectedMessages(){
+  const u=getCurrentUser();if(!u)return;
+  const ids=Array.from(BULK_SELECTED_MSGS).filter(id=>!HIDDEN_MSGS.has(id));
+  const btn=document.querySelector('#bulkMsgBar .bulk-delete');if(btn){btn.disabled=true;btn.textContent='Deleting…';}
+  try{
+    for(let i=0;i<ids.length;i+=100){
+      const rows=ids.slice(i,i+100).map(message_id=>({user_id:u.id,message_id}));
+      if(!rows.length)continue;
+      const {error}=await sb.from('sp_msg_hidden').insert(rows);
+      if(error && !/duplicate|23505/i.test((error.message||'')+(error.code||'')))throw error;
+    }
+    ids.forEach(id=>HIDDEN_MSGS.add(id));
+    BULK_SELECTED_MSGS.forEach(id=>{
+      const el=document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(id)+'"]');
+      if(el){const row=el.closest('.chat-row')||el;row.remove();}
+      if(REPLY_TO && REPLY_TO.id===id)clearReply();
+    });
+    cancelBulkSelect();
+  }catch(e){
+    if(btn){btn.disabled=false;btn.textContent='🗑️ Retry delete';}
+    alert('Some messages could not be deleted. Please try again. Your remaining messages have not been intentionally removed.');
+  }
+}
+document.addEventListener('click',function(e){
+  const bubble=e.target.closest&&e.target.closest('#chatBox .chat-bubble');
+  if(!bubble||!document.body.classList.contains('bulk-msg-selecting'))return;
+  if(e.target.closest('a,button,video,audio,.msg-quote,.chat-img'))return;
+  e.preventDefault();e.stopPropagation();e.stopImmediatePropagation();
+  toggleBulkMessage(bubble.dataset.id);
+},true);
 function askDeleteForMe(id){
   const m = document.getElementById('msgMenu'); if(!m) return;
   m.innerHTML = `<div style="padding:14px 18px; font-size:14px; color:var(--muted);">Delete this message only from your screen? The other person and the Sphere team still see it.</div>
