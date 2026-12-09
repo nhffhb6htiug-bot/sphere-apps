@@ -8643,20 +8643,32 @@ function clientDashSkeleton(user){
 }
 let CLIENT_DASH_CACHE = { uid: null, html: '' };   // Summary (premium, profile and project counters) stays above the icon sections.
 let CLIENT_HOME_PROJECTS_CACHE = { uid: null, html: '' }; // Projects appear after all service icon cards.
+// Dashboard widgets load after the Home shell. Bound these background reads too,
+ // otherwise the page shell appears but its work/projects section can spin forever.
+async function sphereReadWithDeadline(promise, timeoutMs=15000){
+  let timer;
+  try {
+    return await Promise.race([
+      Promise.resolve(promise).catch(() => null),
+      new Promise(resolve => { timer = setTimeout(() => resolve(null), timeoutMs); })
+    ]);
+  } finally { clearTimeout(timer); }
+}
+
 async function renderClientDashboard(){
   const box = document.getElementById('clientDash');
   const user = getCurrentUser();
   if(!box || !isClientRole(user)) return;
-  const res = await loadClientProjects(user);
+  const res = await sphereReadWithDeadline(loadClientProjects(user), 15000);
   const el = document.getElementById('clientDash');
   const projectsEl = document.getElementById('clientHomeProjects');
   if(!el || !projectsEl || getCurrentUser()?.id !== user.id) return; // Left Home or changed accounts
   const first = esc(String(user.name || '').split(' ')[0] || 'there');
-  const st = res.stats;
+  const st = res && res.stats ? res.stats : clientStats([]);
   CLIENT_DASH_CACHE.uid = user.id;
   CLIENT_HOME_PROJECTS_CACHE.uid = user.id;
-  if(!res.ok){
-    el.innerHTML = CLIENT_DASH_CACHE.html = `${premiumRow()}<div class="cl-hello">${avatarHtml(user)}<div><b>Hi, ${first}${premiumBadgeSlot(user.id)} 👋</b><span>Couldn't load your projects. Pull down to refresh.</span></div></div>`;
+  if(!res || !res.ok){
+    el.innerHTML = CLIENT_DASH_CACHE.html = `${premiumRow()}<div class="cl-hello">${avatarHtml(user)}<div><b>Hi, ${first}${premiumBadgeSlot(user.id)} 👋</b><span>Couldn't load your projects. Check your connection and retry.</span></div></div><button class="btn btn-outline" style="margin:8px 0;" onclick="renderClientDashboard()">Retry loading projects</button>`;
     projectsEl.innerHTML = CLIENT_HOME_PROJECTS_CACHE.html = '<div class="section-title"><h3>Recent projects</h3></div><p class="muted">Could not load projects. Try refreshing.</p>';
     return;
   }
@@ -8935,7 +8947,8 @@ async function renderEditorDashboard(tries){
     if((tries||0)<20 && currentScreenName==='home') setTimeout(()=>renderEditorDashboard((tries||0)+1),150);
     return;
   }
-  const w=await loadEditorWork(user), el=document.getElementById('edDash'); if(!el) return;
+  const w=await sphereReadWithDeadline(loadEditorWork(user),15000), el=document.getElementById('edDash'); if(!el) return;
+  if(!w){ el.innerHTML='<div class="card"><b>Could not load your work</b><p class="muted" style="font-size:12px;margin:6px 0 10px;">Check your connection and try again.</p><button class="btn btn-outline" onclick="renderEditorDashboard()">Retry</button></div>'; return; }
   el.innerHTML=`
     <div class="se-dash-stats">
       <button onclick="nav('jobs', {tab:'available'})"><span class="se-stat-icon se-photo-stat">${img('/img/editor-v6/available-jobs.svg','💼')}</span><strong>${workJobs.length}</strong><small>Available Jobs</small></button>
