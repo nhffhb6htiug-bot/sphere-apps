@@ -7091,7 +7091,13 @@ SCREENS.chatThread = async () => {
   lastChatDay = '';
   THREAD_SINCE = (data && data.length) ? data[data.length - 1].created_at : new Date(Date.now() - 60000).toISOString();
   const body = (data || []).map(m => withDay(m, user.id)).join('');
-  scrollChat();
+  // The chat markup is returned below and inserted by navInner after this async
+  // screen builder resolves. Scroll only after the new chat DOM has been painted.
+  // Force the initial position to the newest message; normal incoming-message
+  // handling still respects the reader's current scroll position.
+  setTimeout(() => {
+    if(currentScreenName === 'chatThread' && currentChatWith === other?.id) scrollChat(true);
+  }, 120);
   if(other) setTimeout(() => startChatPresence(other.id), 0);
   return `
   <div class="chat-head" style="flex-wrap:wrap;">
