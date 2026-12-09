@@ -2630,6 +2630,32 @@ body.sphere-editor-refresh[data-sphere-screen="home"] .se-ai-entry{display:flex;
 .portfolio-filter-scope .pf-entry[hidden],.portfolio-filter-scope .pf-no-matches[hidden]{display:none!important}
 .portfolio-filter-scope .pf-no-matches{padding:18px 12px;text-align:center;color:#6d6480}
 body.sphere-editor-refresh[data-sphere-screen="portfolio"] .se-page-brand img{border-radius:11px;object-fit:contain}
+
+/* SPHERE CHAT PART 2 — compact WhatsApp-like header/composer and keyboard viewport */
+.chat-head{gap:7px;padding:5px 7px;padding-top:calc(5px + env(safe-area-inset-top,0px));}
+.chat-head .ch-back,.chat-head .ch-more{min-width:38px;height:38px;}
+.chat-head .avatar{width:36px!important;height:36px!important;flex:0 0 36px;font-size:16px;}
+.chat-head .ch-name b{font-size:15px;line-height:1.2;}
+.chat-head .ch-name small{font-size:11px;line-height:1.25;display:block;}
+.chat-warn{flex-basis:calc(100% + 14px);margin:-2px -7px -5px;padding:3px 0;font-size:10px;line-height:14px;}
+.chat-warn span{animation-duration:22s;}
+.chat-input-bar{padding:5px 9px calc(5px + env(safe-area-inset-bottom,0px));gap:7px;}
+.chat-input-bar input{height:40px;padding:8px 12px;font-size:15px;}
+.chat-input-bar #sendBtn{flex-basis:42px;width:42px;height:42px;font-size:17px;}
+.chat-input-bar .chat-tool{flex-basis:34px;height:38px!important;font-size:18px;}
+#chatBox{padding-top:calc(84px + env(safe-area-inset-top,0px))!important;padding-bottom:76px!important;overscroll-behavior:contain;}
+.reply-bar,.emoji-panel,.attach-sheet{bottom:calc(54px + env(safe-area-inset-bottom,0px));}
+@media(max-width:600px){
+ .chat-head{max-width:100%;}
+ .chat-input-bar{max-width:100%;}
+}
+@media(max-height:500px){
+ .chat-head{padding-top:calc(3px + env(safe-area-inset-top,0px));padding-bottom:3px;}
+ .chat-head .ch-back,.chat-head .ch-more{height:34px;min-width:34px;}
+ .chat-head .avatar{width:32px!important;height:32px!important;flex-basis:32px;}
+ .chat-warn{padding:2px 0;line-height:12px;}
+}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -13464,6 +13490,34 @@ async function appErrorsCard(){
 })();
 try { localStorage.removeItem('sphereDB'); } catch(e) {}
 nav('splash');
+
+/* Keep the Sphere chat composer above the Android/iOS on-screen keyboard. */
+(function sphereChatVisualViewport(){
+  let raf=0;
+  function sync(){
+    cancelAnimationFrame(raf);
+    raf=requestAnimationFrame(()=>{
+      const bar=document.querySelector('.chat-input-bar');
+      const box=document.getElementById('chatBox');
+      if(!bar||!box)return;
+      const vv=window.visualViewport;
+      const offset=vv?Math.max(0,Math.round(window.innerHeight-(vv.height+vv.offsetTop))):0;
+      bar.style.bottom=offset+'px';
+      const h=Math.ceil(bar.getBoundingClientRect().height);
+      box.style.paddingBottom=(h+offset+12)+'px';
+    });
+  }
+  if(window.visualViewport){
+    window.visualViewport.addEventListener('resize',sync,{passive:true});
+    window.visualViewport.addEventListener('scroll',sync,{passive:true});
+  }
+  window.addEventListener('resize',sync,{passive:true});
+  document.addEventListener('focusin',e=>{if(e.target&&e.target.id==='chatInput')setTimeout(sync,80);});
+  document.addEventListener('focusout',e=>{if(e.target&&e.target.id==='chatInput')setTimeout(sync,120);});
+  document.addEventListener('click',e=>{if(e.target&&e.target.closest('.chat-input-bar'))setTimeout(sync,80);});
+  setTimeout(sync,250);
+})();
+
 </script>
 </body>
 </html>
