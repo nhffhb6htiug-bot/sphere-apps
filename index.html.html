@@ -7064,6 +7064,13 @@ SCREENS.myReports = async () => {
 
 /* ============ CHAT (Supabase + realtime) ============ */
 let currentChatWith = null;
+let ADMIN_CHAT_RETURN_USER_ID = null;
+function adminStartUserChat(userId){
+  if(!isAdminUser(getCurrentUser())){ alert('Admins only.'); return; }
+  if(!userId || userId === getCurrentUser().id) return;
+  ADMIN_CHAT_RETURN_USER_ID = userId;
+  startChat(userId);
+}
 let msgChannel = null;
 function startChat(otherUserId){
   const user = getCurrentUser();
@@ -7344,7 +7351,7 @@ SCREENS.chatThread = async () => {
   if(other) setTimeout(() => startChatPresence(other.id), 0);
   return `
   <div class="chat-head" style="flex-wrap:wrap;">
-    <button class="ch-back" onclick="nav('chatList')">‹</button>
+    <button class="ch-back" onclick="${isAdminUser(user) && ADMIN_CHAT_RETURN_USER_ID ? `nav('adminUser',{userId:'${esc(ADMIN_CHAT_RETURN_USER_ID)}'})` : `nav('chatList')`}">‹</button>
     ${avatarHtml(other)}
     <div class="ch-name" onclick="nav('chatInfo')"><b>${other?esc(other.name):'Chat'}${other ? premiumBadgeSlot(other.id) : ''}</b><small>${chatJob ? '📁 ' + projectCode(chatJob) + ' · ' + esc(chatJob.title || chatJob.category) : roleLine(other)}<span id="chOnline" class="ch-online" hidden> · <i></i>online</span><span id="chTyping" class="ch-online" hidden> · typing…</span><span id="chSeen" class="ch-seen" hidden></span></small></div>
     <button class="ch-more" title="More" onclick="toggleChatMenu(event)">⋮</button>
@@ -12726,6 +12733,7 @@ SCREENS.adminUser = async (data) => {
       ${p.verification_note ? row('Note', esc(p.verification_note)) : ''}${row('Strikes', (f.strike_count || 0) + (f.warned_at ? ' · warned ' + fmtDT(f.warned_at) : ''))}
       ${row('Account', f.is_suspended ? '⛔ Suspended' : '✅ Active')}${row('Joined', p.created_at ? fmtDate(p.created_at) : '')}
       ${p.id !== me ? `<div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
+        <button class="btn-sm" onclick="adminStartUserChat('${id}')">💬 Message</button>
         ${f.is_suspended ? `<button class="btn-sm" onclick="adminUserAction('${id}', 'reactivate')">✅ Reactivate</button>` : `<button class="btn-sm" style="color:#c62828;" onclick="adminUserAction('${id}', 'suspend')">⛔ Suspend</button>`}
         <button class="btn-sm" onclick="adminUserAction('${id}', 'warn')">⚠️ Warn</button>
         ${p.role === 'CLIENT' || p.role === 'EDITOR' ? `<button class="btn-sm" onclick="adminChangeRole('${id}', '${p.role === 'EDITOR' ? 'CLIENT' : 'EDITOR'}')">🔁 Make ${p.role === 'EDITOR' ? 'Client' : 'Editor'}</button>` : ''}
