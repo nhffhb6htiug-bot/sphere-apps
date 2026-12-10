@@ -5575,8 +5575,9 @@ SCREENS.splash = () => {
       const user=await fetchAndSetCurrentUser();
       if(attempt!==SPHERE_SPLASH_ATTEMPT || currentScreenName!=='splash')return;
       if(user){
-        const resume=(!PENDING_CHAT&&!PENDING_OPEN)?sphereGetReloadPage(user):null;
-        if(await waitForSplashMinimum()) await nav(resume?resume.screen:sphereEntryScreen(user),resume&&resume.data);
+        // Every normal app launch starts at Home. Do not restore Profile or another
+        // previously open tab as the landing page; deep links are handled separately.
+        if(await waitForSplashMinimum()) await nav(sphereEntryScreen(user));
         return;
       }
       const {data:{user:authUser}}=await sb.auth.getUser();
@@ -12024,8 +12025,13 @@ function pcAdminShell(tab, inner, opts){
       ${ADMIN_TABS.map(([k, l]) => `<button class="${tab === k ? 'on' : ''}" onclick="${k === 'classic' ? "nav('adminClassic')" : `nav('admin', { tab: '${k}' })`}"><span>${l}</span>${PC_ADMIN_COUNTS[k] ? `<span class="n">${PC_ADMIN_COUNTS[k]}</span>` : ''}</button>`).join('')}
       <div class="pca-foot">
         ${ADMIN_PIN ? `<button class="pca-lock ok" title="Lock the admin actions" onclick="ADMIN_PIN=''; nav('admin')">🔓 Unlocked · Lock</button>` : `<div class="pca-lock">🔐 Locked — enter PIN</div>`}
+        <div style="padding:10px 8px;margin:6px 0;border-top:1px solid rgba(255,255,255,.16);border-bottom:1px solid rgba(255,255,255,.16);">
+          <small style="display:block;color:rgba(255,255,255,.72);font-size:11px;margin-bottom:7px;">OPEN SPHERE AS</small>
+          <button style="width:100%;margin:3px 0;" onclick="switchMode('client')">👤 Client / Home view</button>
+          <button style="width:100%;margin:3px 0;" onclick="switchMode('editor')">🎬 Editor view</button>
+        </div>
         <button onclick="pcAdminSetPhoneView(true)">📱 Phone view</button>
-        <button onclick="nav('profile')">← Back to app</button>
+        <button onclick="nav('home')">← Back to Home</button>
       </div>
     </aside>
     <main class="pca-main">
