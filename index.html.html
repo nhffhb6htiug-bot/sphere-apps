@@ -12328,7 +12328,20 @@ SCREENS.admin = async (data) => {
     localStorage.setItem(moderationSeenKey, String(moderationSeen));
   }
   const moderationUnread = Math.max(0, moderationTotal - moderationSeen);
-  const counts = { disputes: p.disputes, verification: p.verifications, moderation: moderationUnread, payments: (p.payouts || 0) + (p.upi_extras || 0) + (p.refunds || 0), money: p.fees };
+  // Verification badge also tracks unseen work, not every item still awaiting action.
+  // Visiting the Verification desk acknowledges the current queue for this admin.
+  const verificationTotal = Number(p.verifications || 0);
+  const verificationSeenKey = 'sphere_admin_verification_seen_' + String(u.id);
+  let verificationSeen = Number(localStorage.getItem(verificationSeenKey) || 0);
+  if(activeTab === 'verification' && ov && !ov._error){
+    verificationSeen = verificationTotal;
+    localStorage.setItem(verificationSeenKey, String(verificationSeen));
+  } else if(verificationTotal < verificationSeen){
+    verificationSeen = verificationTotal;
+    localStorage.setItem(verificationSeenKey, String(verificationSeen));
+  }
+  const verificationUnread = Math.max(0, verificationTotal - verificationSeen);
+  const counts = { disputes: p.disputes, verification: verificationUnread, moderation: moderationUnread, payments: (p.payouts || 0) + (p.upi_extras || 0) + (p.refunds || 0), money: p.fees };
   PC_ADMIN_COUNTS = counts;
   if(pcAdminOn()){
     // Keep the core user counts visible in desktop Users as well as Overview.
