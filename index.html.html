@@ -12320,7 +12320,7 @@ SCREENS.admin = async (data) => {
   // Each admin gets their own seen baseline; new items after the last visit reappear.
   const moderationSeenKey = 'sphere_admin_mod_seen_' + String(u.id);
   let moderationSeen = Number(localStorage.getItem(moderationSeenKey) || 0);
-  if(activeTab === 'moderation' && !ov?._error){
+  if(activeTab === 'moderation' && ov && !ov._error){
     moderationSeen = moderationTotal;
     localStorage.setItem(moderationSeenKey, String(moderationSeen));
   } else if(moderationTotal < moderationSeen){
