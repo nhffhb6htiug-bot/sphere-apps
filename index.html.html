@@ -12315,7 +12315,20 @@ SCREENS.admin = async (data) => {
     .catch(e => `<div class="card"><p style="color:#c62828;">${esc(e.message || e)}</p></div>`);
   const [{ data: pinSet }, ov, body] = await Promise.all([pinTask, overviewTask, bodyTask]);
   const p = (ov && !ov._error && ov.pending) || {};
-  const counts = { disputes: p.disputes, verification: p.verifications, moderation: (p.held_messages || 0) + (p.suspicious_users || 0), payments: (p.payouts || 0) + (p.upi_extras || 0) + (p.refunds || 0), money: p.fees };
+  const moderationTotal = (p.held_messages || 0) + (p.suspicious_users || 0);
+  // Moderation badge is an unread indicator, not a permanent pending-item counter.
+  // Each admin gets their own seen baseline; new items after the last visit reappear.
+  const moderationSeenKey = 'sphere_admin_mod_seen_' + String(u.id);
+  let moderationSeen = Number(localStorage.getItem(moderationSeenKey) || 0);
+  if(activeTab === 'moderation' && ov && !ov._error){
+    moderationSeen = moderationTotal;
+    localStorage.setItem(moderationSeenKey, String(moderationSeen));
+  } else if(moderationTotal < moderationSeen){
+    moderationSeen = moderationTotal;
+    localStorage.setItem(moderationSeenKey, String(moderationSeen));
+  }
+  const moderationUnread = Math.max(0, moderationTotal - moderationSeen);
+  const counts = { disputes: p.disputes, verification: p.verifications, moderation: moderationUnread, payments: (p.payouts || 0) + (p.upi_extras || 0) + (p.refunds || 0), money: p.fees };
   PC_ADMIN_COUNTS = counts;
   if(pcAdminOn()){
     // Keep the core user counts visible in desktop Users as well as Overview.
