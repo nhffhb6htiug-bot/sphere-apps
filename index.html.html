@@ -5961,7 +5961,7 @@ function seIcon(name, cls=''){
 
 /* ============ HOME — EXACT DESIGN MATCH ============ */
 function homeRoleModeCards(user){
-  if(!user || (user.baseRole !== 'admin' && user.baseRole !== 'editor')) return '';
+  if(!user || user.baseRole !== 'admin') return ''; // Keep the admin-only home switcher; hide role switching from regular Editor home dashboards.
   const editorMode = user.role === 'editor';
   return `<section class="card" aria-label="Choose how to use Sphere" style="margin:12px 16px 14px;padding:12px;border:1px solid var(--border,#eadcf4);border-radius:16px;background:rgba(255,255,255,.92);">
     <b style="display:block;font-size:13px;margin:0 0 9px;color:var(--text,#28213a);">Use Sphere as</b>
