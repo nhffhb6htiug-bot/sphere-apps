@@ -9600,8 +9600,18 @@ function pjPreviewPicked(input){
     if(/^(image|video)\//.test(file.type)&&file.size<=MAX_RAW_MB*1024*1024){
       try{const url=URL.createObjectURL(file);urls.push(url);thumb=projectMediaThumb(url,file.type);}catch(e){}
     }
-    return `<div class="raw-tile">${thumb}<span class="rt-name">${esc(file.name)}</span></div>`;
+    return `<div class="raw-tile">${thumb}<button type="button" class="raw-del" aria-label="Remove ${esc(file.name)}" title="Remove file" onclick="event.preventDefault();event.stopPropagation();pjRemovePicked('${input.id}',${files.indexOf(file)})">×</button><span class="rt-name">${esc(file.name)}</span></div>`;
   }).join('');
+}
+function pjRemovePicked(inputId,index){
+  const input=document.getElementById(inputId);
+  if(!input)return;
+  const files=Array.from(input.files||[]);
+  if(index<0||index>=files.length)return;
+  const transfer=new DataTransfer();
+  files.forEach((file,i)=>{if(i!==index)transfer.items.add(file);});
+  input.files=transfer.files;
+  pjPreviewPicked(input);
 }
 function pjGetAttachments(){
   const read=id=>Array.from(document.getElementById(id)?.files||[]);
