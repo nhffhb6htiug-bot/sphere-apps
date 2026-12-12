@@ -2769,6 +2769,32 @@ body[data-sphere-screen="chatThread"] .chat-input-bar #sendBtn{
 @media(max-height:520px){
   body[data-sphere-screen="chatThread"] .chat-head{padding-top:calc(3px + env(safe-area-inset-top,0px));}
 }
+
+/* SPHERE MOBILE LAYOUT + RENDER PERFORMANCE PATCH */
+.sphere-suggest-row{
+  display:flex;align-items:center;gap:10px;padding:10px 0;
+  border-top:1px solid var(--border,#e5e7eb);min-width:0;
+}
+.sphere-suggest-meta{flex:1 1 auto;min-width:0;overflow-wrap:anywhere;}
+.sphere-suggest-meta .sp-pill{display:inline-flex;vertical-align:middle;max-width:100%;}
+.sphere-suggest-meta p{overflow-wrap:anywhere;word-break:normal;line-height:1.4;}
+.sphere-suggest-view{
+  width:auto!important;min-width:64px;max-width:88px;flex:0 0 auto;
+  white-space:nowrap;padding:8px 12px!important;
+}
+.sphere-progress-head{
+  display:flex;align-items:center;justify-content:space-between;gap:10px;
+  margin-bottom:10px;min-width:0;
+}
+.sphere-progress-copy{flex:1 1 auto;min-width:0;}
+.sphere-progress-view{
+  width:auto!important;min-width:64px;max-width:88px;flex:0 0 auto;
+  white-space:nowrap;padding:7px 10px!important;font-size:12px!important;
+}
+@media(max-width:380px){
+  .sphere-suggest-row{gap:7px;}
+  .sphere-suggest-view,.sphere-progress-view{min-width:58px;padding-inline:9px!important;}
+}
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
@@ -3111,7 +3137,7 @@ function cachedSrc(src){
   return u;
 }
 function img(src, emoji, cls=''){
-  return `<img src="${esc(cachedSrc(src))}" class="${esc(cls)}" alt="${esc(emoji || '')}" loading="lazy" onerror="this.onerror=null;this.style.display='none'">`;
+  return `<img src="${esc(cachedSrc(src))}" class="${esc(cls)}" alt="${esc(emoji || '')}" loading="lazy" decoding="async" onerror="this.onerror=null;this.style.display='none'">`;
 }
 
 const CATEGORIES = ["Vlog Editing","Cinematic","Gaming Edits","Reels & Shorts","Podcast Editing","Color Grading & VFX","Motion Graphics","Ads & Commercial","AI Video Editor"];
@@ -3873,7 +3899,7 @@ const MEDIA_BUCKET = 'sphere-media';
 const MAX_PORTFOLIO_ITEMS = 12;
 function mediaUrl(path){ return path ? sb.storage.from(MEDIA_BUCKET).getPublicUrl(path).data.publicUrl : ''; }
 function avatarHtml(u, style){
-  return `<div class="avatar" style="${style||''}">${u && u.avatar ? `<img src="${esc(mediaUrl(u.avatar))}" alt="" loading="lazy">` : '👤'}</div>`;
+  return `<div class="avatar" style="${style||''}">${u && u.avatar ? `<img src="${esc(mediaUrl(u.avatar))}" alt="" loading="lazy" decoding="async">` : '👤'}</div>`;
 }
 function loadImageFile(file){
   return new Promise((resolve, reject) => {
@@ -7778,11 +7804,11 @@ async function loadSuggestedEditorsForJob(job){
       .sort((a,b)=>b.score-a.score || String(a.editor.name||'').localeCompare(String(b.editor.name||'')))
       .slice(0,3);
     target.innerHTML = top.length ? top.map(({editor:e}) => `
-      <div style="display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--border, #e5e7eb);">
+      <div class="sphere-suggest-row">
         ${avatarHtml(e,'width:42px;height:42px;flex-shrink:0;')}
-        <div style="flex:1;min-width:0;"><b style="font-size:13px;">${esc(e.name)}</b> <span class="sp-pill ver">✔ Verified</span>
+        <div class="sphere-suggest-meta"><b style="font-size:13px;">${esc(e.name)}</b> <span class="sp-pill ver">✔ Verified</span>
           <p class="muted" style="font-size:12px;margin:3px 0;">${esc(catsLabel(e))} · ⭐ ${Number(e.rating)||0}</p></div>
-        <button class="btn btn-outline" style="padding:8px 10px;font-size:12px;" onclick="openEditorProfile('${esc(e.id)}')">View</button>
+        <button class="btn btn-outline sphere-suggest-view" onclick="openEditorProfile('${esc(e.id)}')">View</button>
       </div>`).join('') : '<p class="muted">No verified editors available right now.</p>';
   }catch(e){ const target=document.getElementById(boxId); if(target) target.innerHTML='<p class="muted">Suggestions unavailable. You can still browse editors and receive bids.</p>'; }
 }
@@ -8752,9 +8778,9 @@ function sphereProgressTracker(job, compact){
   const revision = w && /revision/i.test(String(w.phase || ''));
   const active = revision && job.status==='in-progress' ? 3 : step;
   return `<div class="card" style="margin:12px 0;padding:14px;">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px;">
-      <div style="min-width:0;"><b style="font-size:14px;">Project Progress</b><p class="muted" style="font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(job.title||job.category||'Project')}</p></div>
-      <button class="btn btn-outline" style="padding:7px 10px;font-size:12px;flex-shrink:0;" onclick="openJob('${esc(job.id)}')">View</button>
+    <div class="sphere-progress-head">
+      <div class="sphere-progress-copy"><b style="font-size:14px;">Project Progress</b><p class="muted" style="font-size:12px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(job.title||job.category||'Project')}</p></div>
+      <button class="btn btn-outline sphere-progress-view" onclick="openJob('${esc(job.id)}')">View</button>
     </div>
     <div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:3px;">
       ${stages.map((name,i)=>`<div style="min-width:0;text-align:center;">
