@@ -5202,3 +5202,48 @@ insert into public.sp_schema_versions(version,name)
 values('offer50_v3','Secure free verification proofs and block legacy payment orders')
 on conflict (version) do update set applied_at=now();
 commit;
+
+-- ===== BATCH 2: MIGRATIONS 055–056 =====
+
+-- ===== ORIGINAL FILE: supabase/migrations/055_portfolio_category.sql =====
+-- Portfolio category metadata for editor uploads; backwards compatible with existing rows.
+-- Older portfolio records are classified as Other until the editor adds categorized work.
+alter table public.sp_portfolio
+  add column if not exists category text not null default 'Other';
+comment on column public.sp_portfolio.category is 'Editor-selected creative category. Legacy portfolio items use Other.';
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/056_fix_editor_proof_storage_upload_permissions.sql =====
+-- First-50 editor screenshot uploads need a PERMISSIVE policy as well as the
+-- existing restrictive rules; without this all INSERTs are denied by RLS.
+-- Scope new permissions solely to the private screenshot-proof bucket.
+BEGIN;
+
+DROP POLICY IF EXISTS sp_editor_proof_insert_allow ON storage.objects;
+CREATE POLICY sp_editor_proof_insert_allow ON storage.objects
+AS PERMISSIVE FOR INSERT TO authenticated
+WITH CHECK (
+  bucket_id = 'sphere-editor-proof'
+  AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
+  AND coalesce((public.sp_editor_offer_status()->>'is_free')::boolean, false)
+);
+
+DROP POLICY IF EXISTS sp_editor_proof_read_allow ON storage.objects;
+CREATE POLICY sp_editor_proof_read_allow ON storage.objects
+AS PERMISSIVE FOR SELECT TO authenticated
+USING (
+  bucket_id = 'sphere-editor-proof'
+  AND (
+    (storage.foldername(name))[1] = (SELECT auth.uid())::text
+    OR public.is_admin()
+  )
+);
+
+DROP POLICY IF EXISTS sp_editor_proof_delete_allow ON storage.objects;
+CREATE POLICY sp_editor_proof_delete_allow ON storage.objects
+AS PERMISSIVE FOR DELETE TO authenticated
+USING (
+  bucket_id = 'sphere-editor-proof'
+  AND (storage.foldername(name))[1] = (SELECT auth.uid())::text
+);
+COMMIT;
