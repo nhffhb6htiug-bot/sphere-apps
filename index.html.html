@@ -2875,11 +2875,11 @@ const SPHERE_CONFIG = Object.freeze({
   // All traffic goes through Sphere's Cloudflare proxy (works even where ISPs block *.supabase.co)
   // On the live site the app talks to Supabase through its OWN address (/sb, a Render rewrite) —
   // some Indian networks block *.workers.dev and supabase.co. Elsewhere (tests, local) the old address.
-  supabaseUrl: (location.hostname === 'sphere-live.onrender.com' ? location.origin + '/sb' : 'https://sphere-api.niteshkumarmatho37.workers.dev'),
-  supabaseKey: 'sb_publishable_M8dweSjU8gW45msJ_Gt4Lw_eAm3RALW',   // publishable key: safe to be public
-  supabaseProjectRef: 'pwcchgjsgkwrsvbzqspp',
-  paymentMode: 'live',
-  paymentGatewayEnabled: true, // Checkout public key always comes from the authenticated Razorpay order response,                        // rzp_test_ = test money, rzp_live_ = real money
+  supabaseUrl: (location.hostname === 'sphere-live.onrender.com' ? location.origin + '/sb' : (location.hostname === 'sphere-chat-reactions-staging.onrender.com' ? 'https://abxrlvigoouwbunnurkc.supabase.co' : 'https://sphere-api.niteshkumarmatho37.workers.dev')),
+  supabaseKey: location.hostname === 'sphere-chat-reactions-staging.onrender.com' ? 'sb_publishable_afzJDg4xrHCGuLCkqSFvcw_UYuWBrtw' : 'sb_publishable_M8dweSjU8gW45msJ_Gt4Lw_eAm3RALW',   // public publishable key; staging is isolated
+  supabaseProjectRef: location.hostname === 'sphere-chat-reactions-staging.onrender.com' ? 'abxrlvigoouwbunnurkc' : 'pwcchgjsgkwrsvbzqspp',
+  paymentMode: location.hostname === 'sphere-chat-reactions-staging.onrender.com' ? 'test' : 'live',
+  paymentGatewayEnabled: location.hostname !== 'sphere-chat-reactions-staging.onrender.com', // never take real payments from staging; checkout key is server-created                        // rzp_test_ = test money, rzp_live_ = real money
   googleClientId: '258192736968-ocmgvgkm00t0sglunn6tqgodpf6d4ak2.apps.googleusercontent.com',
   website: 'https://sphere-live.onrender.com',
   // Which modules are built (Parts 1–18). Not used to hide screens — kept for reference / future switches.
