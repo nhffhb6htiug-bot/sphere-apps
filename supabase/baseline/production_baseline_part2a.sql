@@ -4663,3 +4663,120 @@ alter function public.sp_profile_private_cols() set search_path = public, extens
 alter function public.sp_today_ist() set search_path = public, extensions;
 insert into public.sp_schema_versions (version, name) values ('045', 'Fixed search_path on 12 helper functions (advisor hygiene)') on conflict (version) do update set applied_at = now();
 commit;
+
+
+-- ===== BATCH 2: MIGRATIONS 046–050 =====
+
+-- ===== ORIGINAL FILE: supabase/migrations/046_index_hygiene.sql =====
+-- SPHERE 046 — performance hygiene (advisors 0001 / 0009). No data or rules change.
+begin;
+drop index if exists public.sp_app_job_editor_uq;        -- same as sp_applications_job_id_editor_id_key (unique constraint, kept)
+drop index if exists public.sp_msgs_pair_created_idx;    -- same as sp_messages_pair_idx
+drop index if exists public.sp_notif_user_idx;           -- same as sp_notifications_user_idx
+create index if not exists sp_blocks_blocked_idx on public.sp_blocks (blocked_id);
+create index if not exists sp_chat_clears_other_idx on public.sp_chat_clears (other_id);
+create index if not exists sp_contact_grants_fee_idx on public.sp_contact_grants (fee_id);
+create index if not exists sp_contact_grants_target_idx on public.sp_contact_grants (target_id);
+create index if not exists sp_detail_requests_editor_idx on public.sp_detail_requests (editor_id);
+create index if not exists sp_editor_admin_notes_by_idx on public.sp_editor_admin_notes (updated_by);
+create index if not exists sp_fee_payments_target_idx on public.sp_fee_payments (target_user);
+create index if not exists sp_messages_reply_to_idx on public.sp_messages (reply_to);
+create index if not exists sp_msg_hidden_message_idx on public.sp_msg_hidden (message_id);
+create index if not exists sp_ratings_client_idx on public.sp_ratings (client_id);
+create index if not exists sp_reports_against_idx on public.sp_reports (against_id);
+create index if not exists sp_reports_job_idx on public.sp_reports (job_id);
+create index if not exists sp_reports_reporter_idx on public.sp_reports (reporter_id);
+create index if not exists sp_saved_editor_idx on public.sp_saved (editor_id);
+insert into public.sp_schema_versions (version, name) values ('046', 'Index hygiene: 3 duplicate indexes removed, 14 foreign-key indexes added') on conflict (version) do update set applied_at = now();
+commit;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/047_payout_messages.sql =====
+-- SPHERE 047 — manual payouts: the admins get "Pay the editor ₹X" when a project is approved;
+-- the editor is not told "your payout has started" (they already got "Sphere will send you ₹X soon").
+-- (Applied to production 23 Oct 2026; full function in the database — see sp_final_job_after.)
+insert into public.sp_schema_versions (version, name) values ('047', 'Manual payouts: admins get "Pay the editor ₹X"; no misleading "payout started" to the editor')
+on conflict (version) do update set applied_at = now();
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/048_security_permission_hardening.sql =====
+-- Cross-platform audit 2026-10-28: restrict dangerous PostgreSQL grants.
+-- These privileges bypass or undermine row-level protection. No app client needs
+-- TRUNCATE, TRIGGER, REFERENCES or MAINTAIN on user-facing tables.
+-- Preserve normal SELECT/INSERT/UPDATE/DELETE and service_role access.
+DO $$
+DECLARE t record;
+BEGIN
+  FOR t IN
+    SELECT n.nspname, c.relname
+      FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+     WHERE n.nspname='public' AND c.relkind IN ('r','p')
+  LOOP
+    EXECUTE format(
+      'REVOKE TRUNCATE, TRIGGER, REFERENCES, MAINTAIN ON TABLE %I.%I FROM anon, authenticated',
+      t.nspname, t.relname
+    );
+  END LOOP;
+END $$;
+
+-- The old policy gave every logged-in user unrestricted access to every
+-- profile row (including phone/email). RLS already has sphere_profiles_read
+-- covering own profile, admins and project/chat participants, plus an explicit
+-- sanitized sp_public_profiles view for the editor directory.
+DROP POLICY IF EXISTS sp17_prof_read ON public.profiles;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/049_premium_jobs_bid_rls_cleanup.sql =====
+-- 2026-10-28 security audit: remove obsolete permissive RLS policies.
+-- sp17_jobs_read and sp17r_jobs_read still grant parties/admins access
+-- and allow open work only to the correct editor audience.
+-- The sp_jobs_select policy below otherwise bypassed premium audience filtering.
+DROP POLICY IF EXISTS sp_jobs_select ON public.sp_jobs;
+
+-- The legacy ALL + DELETE policies allowed an editor to remove a selected bid,
+-- defeating the newer sp204r_apps_delete restriction. Preserve newer
+-- specific SELECT/INSERT/UPDATE policies and sp204r_apps_delete for removals.
+DROP POLICY IF EXISTS sp17_apps_write ON public.sp_applications;
+DROP POLICY IF EXISTS sp17r_apps_delete ON public.sp_applications;
+DROP POLICY IF EXISTS sp_applications_delete ON public.sp_applications;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/050_notification_client_identity_guard.sql =====
+-- Sphere security audit: reject notification sender impersonation from public clients.
+-- Signed-in browsers / APKs may create user-facing notifications but must not
+-- impersonate another user or mark them as privileged/administrative.
+-- The trusted service role / server-side functions retain existing behavior.
+CREATE OR REPLACE FUNCTION public.sp_notif_before()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path TO 'public'
+AS $function$
+DECLARE
+  r public.sp_notifications;
+  from_app boolean := current_user IN ('authenticated','anon');
+BEGIN
+  IF from_app THEN
+    NEW.sender_id := auth.uid();
+    NEW.audience := 'user';
+    NEW.important := false;
+    NEW.link := NULL;
+    NEW.dedupe_key := NULL;
+    NEW.is_read := false;
+    NEW.read_at := NULL;
+    NEW.push_status := 'none';
+    NEW.email_status := 'none';
+    NEW.title := left(coalesce(NEW.title,''), 80);
+    NEW.body := left(coalesce(NEW.body,''), 300);
+    IF NEW.category IN ('admin','security') THEN NEW.category := NULL; END IF;
+  END IF;
+
+  -- Preserve old best-effort behavior for notification processing errors,
+  -- but privileged user-supplied fields have already been sanitized.
+  BEGIN
+    r := sphere_private.sp_notif_process(NEW, from_app);
+  EXCEPTION WHEN OTHERS THEN
+    RETURN NEW;
+  END;
+  RETURN r;
+END
+$function$;
