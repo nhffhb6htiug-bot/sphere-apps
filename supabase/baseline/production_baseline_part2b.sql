@@ -275,7 +275,7 @@ begin
     perform cron.schedule(
       'sphere-client-errors-retention',
       '17 2 * * *',
-      $$select public.sp_client_errors_prune();$$
+      $job$select public.sp_client_errors_prune();$job$
     );
   end if;
 exception when undefined_table or insufficient_privilege then
