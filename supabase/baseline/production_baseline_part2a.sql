@@ -4036,3 +4036,367 @@ create policy sp_msg_hidden_own_delete on public.sp_msg_hidden for delete to aut
 insert into public.sp_schema_versions (version, name) values ('035', 'Chat: delete a message for me (hide on my screen only)')
 on conflict (version) do update set applied_at = now();
 commit;
+
+
+-- ===== BATCH 2: MIGRATIONS 036–040 =====
+
+-- ===== ORIGINAL FILE: supabase/migrations/036_admin_editor_review.sql =====
+-- =====================================================================
+-- SPHERE — ADMIN: who verified / rejected each editor + a private admin note about the editor
+-- Safe to run again. Deletes NO data.
+-- • sp_editor_admin_notes: a short note (max 500 characters) about an editor. Only admins can read or
+--   write it, through the functions below; the editor never sees it.
+-- • sp_admin_editor_review(ids): for admins — verified editors (or the given editors) with who verified
+--   them and when, the last 5 approve / reject decisions (admin name, time, reason) and the note.
+-- • sp_admin_set_editor_note(editor, note, pin): admin + Admin PIN; every change is in the audit log.
+-- =====================================================================
+begin;
+create table if not exists public.sp_editor_admin_notes (
+  editor_id uuid primary key references public.profiles(id) on delete cascade,
+  note text not null check (char_length(note) between 1 and 500),
+  updated_by uuid references public.profiles(id) on delete set null,
+  updated_at timestamptz not null default now()
+);
+alter table public.sp_editor_admin_notes enable row level security;
+revoke all on public.sp_editor_admin_notes from anon, authenticated;
+
+create or replace function public.sp_admin_editor_review(p_ids uuid[] default null)
+returns jsonb language plpgsql stable security definer set search_path = public as $$
+begin
+  perform public.sp_admin_only();
+  return coalesce((select jsonb_agg(x order by (x->>'verified_at') desc nulls last, x->>'name') from (
+    select jsonb_build_object(
+      'id', p.id, 'name', p.full_name, 'is_verified', coalesce(p.is_verified, false), 'status', p.verification_status,
+      'verified_at', p.verified_at,
+      'verified_by_name', (select a.full_name from public.profiles a where a.id = p.verified_by),
+      'note', n.note, 'note_by', (select a.full_name from public.profiles a where a.id = n.updated_by), 'note_at', n.updated_at,
+      'history', coalesce((select jsonb_agg(jsonb_build_object('at', h.at, 'by', h.by_name, 'decision', h.new_status, 'reason', h.reason) order by h.at desc)
+                  from (select au.at, au.new_status, au.reason, (select a.full_name from public.profiles a where a.id = au.actor_id) as by_name
+                          from public.sp_admin_audit au
+                         where au.target_type = 'user' and au.action = 'verification' and au.target_id = p.id::text
+                         order by au.at desc limit 5) h), '[]'::jsonb)) as x
+    from public.profiles p
+    left join public.sp_editor_admin_notes n on n.editor_id = p.id
+    where upper(btrim(p.role)) = 'EDITOR'
+      and ((p_ids is null and coalesce(p.is_verified, false)) or p.id = any(p_ids))
+  ) s), '[]'::jsonb);
+end $$;
+
+create or replace function public.sp_admin_set_editor_note(p_editor uuid, p_note text, p_pin text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare v text := left(btrim(coalesce(p_note, '')), 500);
+begin
+  perform public.sp_admin_only();
+  perform public.sp_admin_check_pin(p_pin);
+  if not exists (select 1 from public.profiles where id = p_editor and upper(btrim(role)) = 'EDITOR') then raise exception 'Editor not found'; end if;
+  if v = '' then
+    delete from public.sp_editor_admin_notes where editor_id = p_editor;
+  else
+    insert into public.sp_editor_admin_notes (editor_id, note, updated_by, updated_at) values (p_editor, v, auth.uid(), now())
+    on conflict (editor_id) do update set note = excluded.note, updated_by = excluded.updated_by, updated_at = now();
+  end if;
+  perform public.sp_audit_write('editor_note', 'user', p_editor::text, null, p_editor, null, null, left(v, 200), jsonb_build_object('cleared', v = ''));
+  return jsonb_build_object('note', nullif(v, ''), 'at', now());
+end $$;
+
+revoke all on function public.sp_admin_editor_review(uuid[]), public.sp_admin_set_editor_note(uuid, text, text) from public, anon;
+grant execute on function public.sp_admin_editor_review(uuid[]), public.sp_admin_set_editor_note(uuid, text, text) to authenticated;
+insert into public.sp_schema_versions (version, name) values ('036', 'Admin: who verified / rejected each editor + private admin note')
+on conflict (version) do update set applied_at = now();
+commit;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/037_web_push.sql =====
+-- =====================================================================
+-- SPHERE — PHONE PUSH NOTIFICATIONS (Web Push for the installed app / Chrome)
+-- Safe to run again. Deletes NO data.
+-- • sp_push_subs: one row per phone/browser that allowed notifications. Nobody reads or writes it directly.
+-- • sphere_private.push_config: the server's VAPID keys (made by the sphere-push function, never sent to phones
+--   except the PUBLIC key) and a random secret that only the database and the function know.
+-- • After a notification is saved with push_status 'pending' (the person allowed push and the category is on),
+--   the database asks the sphere-push function to deliver it. If that call fails, nothing else is affected,
+--   and a sweep every 2 minutes retries what is still pending.
+-- =====================================================================
+begin;
+create extension if not exists pg_net;
+
+create table if not exists public.sp_push_subs (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  endpoint text not null unique check (char_length(endpoint) between 20 and 1000),
+  p256dh text not null check (char_length(p256dh) between 80 and 100),
+  auth text not null check (char_length(auth) between 16 and 32),
+  user_agent text,
+  created_at timestamptz not null default now(),
+  last_ok_at timestamptz
+);
+create index if not exists sp_push_subs_user_idx on public.sp_push_subs (user_id);
+alter table public.sp_push_subs enable row level security;
+revoke all on public.sp_push_subs from anon, authenticated;
+
+create schema if not exists sphere_private;
+create table if not exists sphere_private.push_config (
+  id int primary key check (id = 1),
+  vapid_public text,
+  vapid_private jsonb,
+  trigger_secret text not null,
+  subject text not null default 'https://sphere-live.onrender.com'
+);
+insert into sphere_private.push_config (id, trigger_secret) values (1, encode(extensions.gen_random_bytes(32), 'hex')) on conflict (id) do nothing;
+revoke all on sphere_private.push_config from public, anon, authenticated;
+
+-- for the sphere-push function only (service role)
+create or replace function public.sp_push_internal_config()
+returns jsonb language sql stable security definer set search_path = public as $$
+  select jsonb_build_object('vapid_public', vapid_public, 'vapid_private', vapid_private, 'trigger_secret', trigger_secret, 'subject', subject)
+  from sphere_private.push_config where id = 1 $$;
+create or replace function public.sp_push_internal_set_keys(p_public text, p_private jsonb)
+returns jsonb language plpgsql security definer set search_path = public as $$
+begin
+  update sphere_private.push_config set vapid_public = p_public, vapid_private = p_private where id = 1 and vapid_public is null;   -- first one wins
+  return public.sp_push_internal_config();
+end $$;
+revoke all on function public.sp_push_internal_config(), public.sp_push_internal_set_keys(text, jsonb) from public, anon, authenticated;
+grant execute on function public.sp_push_internal_config(), public.sp_push_internal_set_keys(text, jsonb) to service_role;
+
+-- for the app
+create or replace function public.sp_push_public_key()
+returns text language sql stable security definer set search_path = public as $$ select vapid_public from sphere_private.push_config where id = 1 $$;
+
+create or replace function public.sp_push_subscribe(p_endpoint text, p_p256dh text, p_auth text, p_ua text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Please log in.'; end if;
+  if p_endpoint !~ '^https://(fcm\.googleapis\.com|[a-z0-9.-]+\.push\.services\.mozilla\.com|[a-z0-9.-]+\.notify\.windows\.com|web\.push\.apple\.com)/' then
+    raise exception 'This browser''s push service is not supported.';
+  end if;
+  insert into public.sp_push_subs (user_id, endpoint, p256dh, auth, user_agent)
+  values (me, p_endpoint, p_p256dh, p_auth, left(coalesce(p_ua, ''), 200))
+  on conflict (endpoint) do update set user_id = me, p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent;
+  delete from public.sp_push_subs where id in (select id from public.sp_push_subs where user_id = me order by created_at desc offset 10);   -- max 10 devices
+  insert into public.sp_notification_prefs (user_id, prefs, updated_at) values (me, '{"push": true}'::jsonb, now())
+  on conflict (user_id) do update set prefs = coalesce(public.sp_notification_prefs.prefs, '{}'::jsonb) || '{"push": true}'::jsonb, updated_at = now();
+  return true;
+end $$;
+
+create or replace function public.sp_push_unsubscribe(p_endpoint text)
+returns boolean language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then return false; end if;
+  delete from public.sp_push_subs where endpoint = p_endpoint and user_id = me;
+  if not exists (select 1 from public.sp_push_subs where user_id = me) then
+    update public.sp_notification_prefs set prefs = coalesce(prefs, '{}'::jsonb) || '{"push": false}'::jsonb, updated_at = now() where user_id = me;
+  end if;
+  return true;
+end $$;
+
+create or replace function public.sp_push_test()
+returns boolean language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid();
+begin
+  if me is null then raise exception 'Please log in.'; end if;
+  if exists (select 1 from public.sp_notifications where user_id = me and title = '🔔 Sphere test' and created_at > now() - interval '20 seconds') then
+    raise exception 'Please wait a few seconds before sending another test.';
+  end if;
+  insert into public.sp_notifications (user_id, title, body, category)
+  values (me, '🔔 Sphere test', 'Phone notifications work · ' || to_char(now() at time zone 'Asia/Kolkata', 'HH12:MI:SS AM'), 'general');
+  return true;
+end $$;
+
+revoke all on function public.sp_push_public_key(), public.sp_push_subscribe(text, text, text, text), public.sp_push_unsubscribe(text), public.sp_push_test() from public, anon;
+grant execute on function public.sp_push_public_key(), public.sp_push_subscribe(text, text, text, text), public.sp_push_unsubscribe(text), public.sp_push_test() to authenticated;
+
+-- ask the function to deliver a pending notification (never blocks the notification itself)
+create or replace function sphere_private.sp_push_kick()
+returns trigger language plpgsql security definer set search_path = public as $$
+declare s text;
+begin
+  if NEW.push_status = 'pending' then
+    begin
+      select trigger_secret into s from sphere_private.push_config where id = 1;
+      perform net.http_post(
+        url := 'https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-push',
+        body := jsonb_build_object('id', NEW.id),
+        headers := jsonb_build_object('Content-Type', 'application/json', 'x-sphere-push', s),
+        timeout_milliseconds := 8000);
+    exception when others then null;
+    end;
+  end if;
+  return null;
+end $$;
+drop trigger if exists zz_sp_push_kick on public.sp_notifications;
+create trigger zz_sp_push_kick after insert on public.sp_notifications for each row execute function sphere_private.sp_push_kick();
+
+create or replace function sphere_private.sp_push_sweep()
+returns void language plpgsql security definer set search_path = public as $$
+declare s text;
+begin
+  if exists (select 1 from public.sp_notifications where push_status in ('pending', 'sending') and created_at < now() - interval '1 minute' and created_at > now() - interval '1 day') then
+    -- a delivery that got stuck while "sending" for 5+ minutes is retried
+    update public.sp_notifications set push_status = 'pending' where push_status = 'sending' and created_at < now() - interval '5 minutes' and created_at > now() - interval '1 day';
+    select trigger_secret into s from sphere_private.push_config where id = 1;
+    perform net.http_post(url := 'https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-push', body := '{"sweep": true}'::jsonb,
+      headers := jsonb_build_object('Content-Type', 'application/json', 'x-sphere-push', s), timeout_milliseconds := 20000);
+  end if;
+end $$;
+revoke all on function sphere_private.sp_push_kick(), sphere_private.sp_push_sweep() from public, anon, authenticated;
+
+do $$ begin
+  if exists (select 1 from pg_namespace where nspname = 'cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'sphere-push-sweep';
+    perform cron.schedule('sphere-push-sweep', '*/2 * * * *', 'select sphere_private.sp_push_sweep()');
+  end if;
+end $$;
+
+insert into public.sp_schema_versions (version, name) values ('037', 'Phone push notifications (Web Push): devices, server keys, delivery trigger + retry')
+on conflict (version) do update set applied_at = now();
+commit;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/038_open_bidding.sql =====
+-- =====================================================================
+-- SPHERE — OPEN BIDDING: every editor can bid; clients see who is verified ✔ and who is not
+-- Owner decision (21 Oct 2026): no limit of paid works before verification, and editors whose
+-- verification was rejected can bid too. Still blocked: not an editor, suspended, "Away", own job,
+-- closed / expired job. Premium jobs keep their own rule (verified Pro editors only, separate trigger).
+-- The admin switch bids_verified_only (Settings) still works if the team ever needs it.
+-- Safe to run again. Deletes NO data.
+-- =====================================================================
+begin;
+create or replace function public.sp_bid_eligibility(p_editor uuid default auth.uid(), p_job uuid default null::uuid)
+returns jsonb language plpgsql stable security definer set search_path to 'public' as $function$
+declare p record; j record;
+begin
+  select id, upper(btrim(role)) as role, is_verified, verification_status, availability
+    into p from public.profiles where id = p_editor;
+  if p.id is null then return jsonb_build_object('ok', false, 'code', 'no_profile', 'message', 'Please log in again.'); end if;
+  if p.role not in ('EDITOR', 'ADMIN') then
+    return jsonb_build_object('ok', false, 'code', 'not_editor', 'message', 'Only editors can place bids.');
+  end if;
+  if exists (select 1 from public.sp_mod_flags f where f.user_id = p_editor and f.is_suspended) then
+    return jsonb_build_object('ok', false, 'code', 'suspended', 'message', 'Your account is suspended. Contact Sphere support.');
+  end if;
+  if p_job is not null then
+    select id, client_id, status, deadline into j from public.sp_jobs where id = p_job;
+    if j.id is null then return jsonb_build_object('ok', false, 'code', 'no_job', 'message', 'This job does not exist any more.'); end if;
+    if j.client_id = p_editor then return jsonb_build_object('ok', false, 'code', 'own_job', 'message', 'You cannot bid on your own job.'); end if;
+    if j.status is distinct from 'open' then return jsonb_build_object('ok', false, 'code', 'closed', 'message', 'This job is no longer taking bids.'); end if;
+    if j.deadline is not null and j.deadline::date < (now() at time zone 'Asia/Kolkata')::date then
+      return jsonb_build_object('ok', false, 'code', 'expired', 'message', 'This job has expired.');
+    end if;
+  end if;
+  if p.role = 'ADMIN' then return jsonb_build_object('ok', true, 'code', 'admin', 'verified', true); end if;
+  if coalesce(p.availability, 'available') = 'away' then
+    return jsonb_build_object('ok', false, 'code', 'away', 'message', 'Your status is "Away". Switch to Available on Home to place bids.');
+  end if;
+  if p.is_verified is true then return jsonb_build_object('ok', true, 'code', 'verified', 'verified', true); end if;
+  if public.sp_setting_int('bids_verified_only', 0) = 1 then
+    return jsonb_build_object('ok', false, 'code', 'verified_only', 'message', 'Only verified ✔ editors can bid right now. Get verified to start bidding.');
+  end if;
+  return jsonb_build_object('ok', true, 'code', 'unverified', 'verified', false);   -- clients see "Not verified" on the bid
+end $function$;
+insert into public.sp_schema_versions (version, name) values ('038', 'Open bidding: every editor can bid; clients see verified / not verified')
+on conflict (version) do update set applied_at = now();
+commit;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/039_admin_only_roles.sql =====
+-- =====================================================================
+-- SPHERE — ONE ROLE PER ACCOUNT: users cannot switch Client ↔ Editor themselves; only an admin can
+-- Owner decision (21 Oct 2026). Choosing the role the first time (sign-up) still works.
+-- • sp_protect_profile: the "Client → Become an Editor" path is removed.
+-- • sp_admin_set_role(user, role, pin): admin + Admin PIN, Client or Editor only, never your own role and
+--   never an admin's; written to the audit log; the person gets a notification.
+-- Safe to run again. Deletes NO data.
+-- =====================================================================
+begin;
+create or replace function public.sp_protect_profile()
+returns trigger language plpgsql set search_path to 'public' as $function$
+begin
+  -- SQL Editor / server functions: no restriction
+  if current_user not in ('authenticated', 'anon') then return new; end if;
+  if public.is_admin() then
+    -- admins change verification and roles only through the PIN functions (sp_verify_editor, sp_admin_set_role)
+    if tg_op = 'UPDATE' then
+      new.role := old.role; new.verification_note := old.verification_note; new.is_verified := old.is_verified;
+      new.verification_code := old.verification_code; new.verified_by := old.verified_by; new.verified_at := old.verified_at;
+    end if;
+    return new;
+  end if;
+  if tg_op = 'INSERT' then
+    if upper(coalesce(new.role, '')) not in ('CLIENT', 'EDITOR') then raise exception 'Invalid role'; end if;
+    new.role := upper(new.role); new.is_verified := false; new.verification_code := null; new.razorpay_account_id := null;
+    new.verified_by := null; new.verified_at := null; new.verification_note := null;
+    return new;
+  end if;
+  new.id := old.id; new.razorpay_account_id := old.razorpay_account_id;
+  if (coalesce(old.role, '') = '' or coalesce(old.phone, '') = '') and upper(coalesce(new.role, '')) in ('CLIENT', 'EDITOR') then
+    new.role := upper(new.role);              -- choosing the role the first time (sign-up)
+  else
+    new.role := old.role;                     -- afterwards only an admin can change it (sp_admin_set_role)
+  end if;
+  new.is_verified := old.is_verified; new.verification_code := old.verification_code; new.verified_by := old.verified_by;
+  new.verified_at := old.verified_at; new.verification_note := old.verification_note;
+  return new;
+end $function$;
+
+create or replace function public.sp_admin_set_role(p_user uuid, p_role text, p_pin text)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare r text := upper(btrim(coalesce(p_role, ''))); cur text;
+begin
+  perform public.sp_admin_only();
+  perform public.sp_admin_check_pin(p_pin);
+  if r not in ('CLIENT', 'EDITOR') then raise exception 'Role must be Client or Editor.'; end if;
+  if p_user = auth.uid() then raise exception 'You cannot change your own role.'; end if;
+  select upper(btrim(coalesce(role, ''))) into cur from public.profiles where id = p_user for update;
+  if not found then raise exception 'User not found'; end if;
+  if cur = 'ADMIN' then raise exception 'An admin''s role can only be changed by the Sphere team in the database.'; end if;
+  if cur = r then return jsonb_build_object('role', r, 'changed', false); end if;
+  update public.profiles set role = r where id = p_user;
+  perform public.sp_audit_write('role', 'user', p_user::text, null, p_user, cur, r, null, '{}'::jsonb);
+  insert into public.sp_notifications (user_id, title, body, category)
+  values (p_user, 'Your account type changed', 'The Sphere team changed your account to ' || initcap(r) || '. Open Sphere again to see the new screens.', 'admin');
+  return jsonb_build_object('role', r, 'changed', true);
+end $$;
+revoke all on function public.sp_admin_set_role(uuid, text, text) from public, anon;
+grant execute on function public.sp_admin_set_role(uuid, text, text) to authenticated;
+insert into public.sp_schema_versions (version, name) values ('039', 'One role per account: only an admin can switch Client / Editor')
+on conflict (version) do update set applied_at = now();
+commit;
+
+
+-- ===== ORIGINAL FILE: supabase/migrations/040_client_cancel_job.sql =====
+-- =====================================================================
+-- SPHERE — CLIENT CAN CANCEL A PROJECT BEFORE PAYING (owner request, 21 Oct 2026)
+-- Only the client who posted it, only while it is Open / Agreeing on price / Payment needed, and only if no
+-- payment was made. After payment the dispute / refund process applies. Editors involved get a notification.
+-- Safe to run again. Deletes NO data (the job stays, with status 'cancelled').
+-- =====================================================================
+begin;
+create or replace function public.sp_client_cancel_job(p_job uuid)
+returns jsonb language plpgsql security definer set search_path = public as $$
+declare me uuid := auth.uid(); j record; n int := 0;
+begin
+  if me is null then raise exception 'Please log in.'; end if;
+  select id, client_id, status, title, category, assigned_editor, razorpay_payment_id into j from public.sp_jobs where id = p_job for update;
+  if not found then raise exception 'Project not found.'; end if;
+  if j.client_id is distinct from me then raise exception 'This is not your project.'; end if;
+  if j.status = 'cancelled' then return jsonb_build_object('ok', true, 'already', true); end if;
+  if j.status not in ('open', 'negotiating', 'payment-pending') or j.razorpay_payment_id is not null then
+    raise exception 'This project can no longer be cancelled — the work or payment has started. If something is wrong, open a dispute from the project.';
+  end if;
+  update public.sp_jobs set status = 'cancelled' where id = p_job;
+  insert into public.sp_notifications (user_id, title, body, category, job_id)
+  select distinct x.e, 'Project cancelled', 'The client cancelled "' || coalesce(nullif(j.title, ''), j.category, 'a project') || '".', 'general', p_job
+  from (select j.assigned_editor as e union select a.editor_id from public.sp_applications a where a.job_id = p_job) x
+  where x.e is not null and x.e <> me;
+  get diagnostics n = row_count;
+  return jsonb_build_object('ok', true, 'notified', n);
+end $$;
+revoke all on function public.sp_client_cancel_job(uuid) from public, anon;
+grant execute on function public.sp_client_cancel_job(uuid) to authenticated;
+insert into public.sp_schema_versions (version, name) values ('040', 'Client can cancel a project before paying')
+on conflict (version) do update set applied_at = now();
+commit;
