@@ -10,6 +10,7 @@ create table if not exists public.sp_message_reactions (
 create index if not exists sp_message_reactions_message_id_idx
   on public.sp_message_reactions(message_id);
 alter table public.sp_message_reactions enable row level security;
+grant select, insert, update, delete on public.sp_message_reactions to authenticated;
 drop policy if exists "Participants can read message reactions" on public.sp_message_reactions;
 create policy "Participants can read message reactions"
 on public.sp_message_reactions for select to authenticated
