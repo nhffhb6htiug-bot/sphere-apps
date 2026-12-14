@@ -267,6 +267,21 @@ body:not(.pc-admin) #bottomNav .sp-nav-brand-intro .sp-nav-intro-r{
 .chat-input-bar #sendBtn{flex:0 0 46px; width:46px; height:46px; padding:0; display:inline-flex; align-items:center; justify-content:center; font-size:18px; box-shadow:0 4px 12px rgba(37,99,235,.35);}
 .chat-input-bar #sendBtn:disabled{opacity:.6;}
 .chat-input-bar .chat-tool{flex:0 0 38px; height:42px !important;}
+.msg-react-quick{display:flex;align-items:center;justify-content:space-around;gap:2px;padding:10px 8px;border-bottom:1px solid var(--border);background:#fff;}
+.msg-react-quick button{width:42px;height:42px;flex:0 0 42px;padding:0;border:0;border-radius:50%;background:#f4f1fb;font-size:24px;display:flex;align-items:center;justify-content:center;}
+.msg-react-quick button:active{transform:scale(.92);background:#e9defb;}
+.msg-react-quick .msg-react-more{font-size:22px;color:#6840b5;font-weight:700;}
+.msg-reactions{display:flex;flex-wrap:wrap;gap:5px;margin-top:6px;min-height:0;}
+.msg-reactions:empty{display:none;}
+.msg-reaction-pill{display:inline-flex;align-items:center;gap:4px;border:1px solid #e4d9f7;border-radius:14px;background:#fff;padding:3px 8px;font-size:13px;line-height:1.2;box-shadow:0 1px 3px rgba(30,20,60,.08);}
+.msg-reaction-pill.mine{background:#f0e8ff;border-color:#8d65d5;}
+.msg-reaction-pill b{font-size:11px;color:#55416f;font-weight:600;}
+.msg-reaction-picker-back{position:fixed;inset:0;z-index:9405;background:rgba(15,23,42,.38);display:flex;align-items:flex-end;justify-content:center;}
+.msg-reaction-picker{width:100%;max-width:480px;max-height:65vh;overflow:auto;background:#fff;border-radius:22px 22px 0 0;padding:16px 14px calc(18px + env(safe-area-inset-bottom,0px));box-shadow:0 -8px 30px rgba(20,10,50,.18);}
+.msg-reaction-picker h3{margin:0 0 12px;font-size:17px;color:#241a36;}
+.msg-reaction-grid{display:grid;grid-template-columns:repeat(8,minmax(0,1fr));gap:7px;}
+.msg-reaction-grid button{border:0;border-radius:10px;background:#f7f4fb;font-size:25px;min-width:0;aspect-ratio:1;padding:2px;}
+.msg-reaction-grid button:active{background:#e9defb;}
 .msg-menu{position:fixed; left:50%; transform:translateX(-50%); bottom:calc(70px + env(safe-area-inset-bottom, 0px)); z-index:9300; width:calc(100% - 24px); max-width:456px; background:#fff; border-radius:16px; box-shadow:0 12px 34px rgba(15,23,42,.25); overflow:hidden;}
 .msg-menu button{display:block; width:100%; text-align:left; padding:14px 18px; border:none; background:#fff; font-size:15px; border-top:1px solid var(--border);}
 .msg-menu button:first-child{border-top:none;} .msg-menu .danger{color:#dc2626; font-weight:600;}
@@ -4212,6 +4227,61 @@ const MSG_INDEX = new Map();
 let REPLY_TO = null, TYPING_ON = false, typingTimer = null, lastTypingSent = 0;
 let LAST_SEEN_FOR = null, LAST_SEEN_VAL = null, lastSeenAt = 0, SEEN_RPC_OK = true, PENDING_MEDIA = null;
 const EMOJIS = ['😀','😂','🤣','😊','😍','😘','😎','🤔','😅','😢','😭','😡','👍','👎','👏','🙏','🙌','💪','🔥','✨','🎉','❤️','💙','💯','✅','❌','⭐','🎬','🎥','📸','🎞️','✂️','🎵','💰','⏰','📌','👀','😴','🤝','👌'];
+const MSG_REACTIONS = new Map();
+const REACTION_QUICK = ['👍','❤️','😂','😮','😢','🙏'];
+const REACTION_EXTRA = ['😃','😄','😁','😆','😅','🥹','😍','🥰','😘','😎','🤩','🤔','🙄','😴','😮','😱','😤','😭','😡','🤗','🤝','👏','🙌','🫶','💪','🔥','❤️','🧡','💛','💚','💙','💜','🖤','🤍','💯','✨','🎉','🎊','✅','❌','⭐','🌟','💐','🙏','👌','✌️','🤞','👀','🎬','🎥','📸','💰','☕','🍿'];
+function reactionRows(messageId){ return MSG_REACTIONS.get(String(messageId)) || []; }
+function reactionPillsHtml(messageId){
+  const rows = reactionRows(messageId); if(!rows.length) return '<div class="msg-reactions" aria-label="Message reactions"></div>';
+  const groups = new Map(); rows.forEach(r => { const k=String(r.emoji||''); if(!k)return; const g=groups.get(k)||{count:0,mine:false}; g.count++; if(currentUser && r.user_id===currentUser.id)g.mine=true; groups.set(k,g); });
+  return '<div class="msg-reactions" aria-label="Message reactions">'+Array.from(groups.entries()).map(([emoji,g])=>'<button type="button" class="msg-reaction-pill'+(g.mine?' mine':'')+'" aria-label="'+esc(emoji)+' '+g.count+' reactions" onclick="toggleMessageReaction(\''+esc(String(messageId))+'\',\''+esc(emoji)+'\')">'+esc(emoji)+' <b>'+g.count+'</b></button>').join('')+'</div>';
+}
+function paintMessageReactions(messageId){
+  const bubble=document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(String(messageId))+'"]'); if(!bubble)return;
+  const old=bubble.querySelector('.msg-reactions'); const html=reactionPillsHtml(messageId);
+  if(old){ const temp=document.createElement('div');temp.innerHTML=html;old.replaceWith(temp.firstElementChild); }
+  else bubble.insertAdjacentHTML('beforeend',html);
+}
+async function loadMessageReactions(messages){
+  MSG_REACTIONS.clear(); const ids=(messages||[]).map(m=>String(m.id)).filter(Boolean); if(!ids.length)return;
+  try{
+    const {data,error}=await sb.from('sp_message_reactions').select('message_id,user_id,emoji').in('message_id',ids);
+    if(error)throw error;
+    (data||[]).forEach(r=>{const id=String(r.message_id);if(!MSG_REACTIONS.has(id))MSG_REACTIONS.set(id,[]);MSG_REACTIONS.get(id).push(r);});
+  }catch(e){console.warn('Sphere message reactions are not available yet:',e);}
+}
+async function refreshMessageReactions(messageId){
+  const id=String(messageId);
+  try{
+    const {data,error}=await sb.from('sp_message_reactions').select('message_id,user_id,emoji').eq('message_id',id);
+    if(error)throw error;
+    MSG_REACTIONS.set(id,data||[]);paintMessageReactions(id);
+  }catch(e){console.warn('Could not refresh message reactions:',e);}
+}
+async function toggleMessageReaction(messageId,emoji){
+  const user=getCurrentUser();if(!user)return;
+  closeMsgMenu();closeReactionPicker();
+  try{
+    const mine=reactionRows(messageId).find(r=>r.user_id===user.id);
+    let result;
+    if(mine && mine.emoji===emoji){
+      result=await sb.from('sp_message_reactions').delete().eq('message_id',String(messageId)).eq('user_id',user.id);
+    }else{
+      result=await sb.from('sp_message_reactions').upsert({message_id:String(messageId),user_id:user.id,emoji},{onConflict:'message_id,user_id'});
+    }
+    if(result.error)throw result.error;
+    await refreshMessageReactions(messageId);
+  }catch(e){console.error('Sphere reaction failed:',e);alert('Reactions are not ready yet. Please try again in a moment.');}
+}
+function openReactionPicker(messageId){
+  closeMsgMenu();closeReactionPicker();
+  const back=document.createElement('div');back.id='msgReactionPickerBack';back.className='msg-reaction-picker-back';back.onclick=closeReactionPicker;
+  const panel=document.createElement('div');panel.className='msg-reaction-picker';panel.onclick=e=>e.stopPropagation();
+  const emojis=Array.from(new Set([...EMOJIS,...REACTION_EXTRA]));
+  panel.innerHTML='<h3>Choose a reaction</h3><div class="msg-reaction-grid">'+emojis.map(em=>'<button type="button" aria-label="React '+esc(em)+'" onclick="toggleMessageReaction(\''+esc(String(messageId))+'\',\''+esc(em)+'\')">'+esc(em)+'</button>').join('')+'</div>';
+  back.appendChild(panel);document.body.appendChild(back);
+}
+function closeReactionPicker(){const e=document.getElementById('msgReactionPickerBack');if(e)e.remove();}
 function snippetOf(x){
   if(!x) return 'Original message';
   if(x.text) return x.text.slice(0, 80);
@@ -4532,7 +4602,8 @@ function openMsgMenu(id){
   if(navigator.vibrate) try { navigator.vibrate(15); } catch(e) {}
   const back = document.createElement('div'); back.id = 'msgMenuBack'; back.className = 'msg-menu-back'; back.onclick = closeMsgMenu;
   const m = document.createElement('div'); m.id = 'msgMenu'; m.className = 'msg-menu'; m.setAttribute('role', 'menu');
-  m.innerHTML = `<button role="menuitem" onclick="closeMsgMenu(); startReply('${esc(String(id))}')">↩️ Reply</button>
+  m.innerHTML = `<div class="msg-react-quick" role="group" aria-label="Quick reactions">${REACTION_QUICK.map(em => `<button type="button" aria-label="React ${em}" onclick="toggleMessageReaction('${esc(String(id))}','${esc(em)}')">${em}</button>`).join('')}<button type="button" class="msg-react-more" aria-label="More emojis" onclick="openReactionPicker('${esc(String(id))}')">＋</button></div>
+    <button role="menuitem" onclick="closeMsgMenu(); startReply('${esc(String(id))}')">↩️ Reply</button>
     ${x.text ? `<button role="menuitem" onclick="copyMsg('${esc(String(id))}')">📋 Copy</button>` : ''}
     <button role="menuitem" onclick="startBulkSelect('${esc(String(id))}')">☑️ Select messages</button>
     <button role="menuitem" class="danger" onclick="askDeleteForMe('${esc(String(id))}')">🗑️ Delete for me</button>`;
@@ -7116,6 +7187,7 @@ function adminStartUserChat(userId){
   startChat(userId);
 }
 let msgChannel = null;
+let reactionChannel = null;
 function startChat(otherUserId){
   const user = getCurrentUser();
   if(!user){ alert('Login first'); return; }
@@ -7160,7 +7232,7 @@ function bubbleHtml(m, meId){
   MSG_INDEX.set(String(m.id), { mine, text: m.text || '', media: m.media_type || '' });
   const quote = m.reply_to ? replyQuoteHtml(String(m.reply_to)) : '';
   const tag = m.job_id && typeof currentChatJob !== 'undefined' && !currentChatJob ? `<small class="msg-proj" onclick="openProjectChat('${esc(m.job_id)}', '${esc(mine ? m.receiver_id : m.sender_id)}')">📁 ${'SPH-' + String(m.job_id).replace(/-/g, '').slice(0, 6).toUpperCase()}</small>` : '';
-  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div class="chat-text">${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span></div>`;
+  return `<div class="chat-bubble ${mine ? 'me' : 'them'}${modCls}" data-id="${esc(m.id)}">${tag}${quote}${media}${m.text ? `<div class="chat-text">${esc(m.text)}</div>` : ''}<span class="msg-meta">${m.media_type === 'audio' ? '🎤 ' + fmtDur(m.duration_sec) + ' · ' : ''}${fmtTime(m.created_at)}${mine ? tickHtml(m) : ''}</span>${reactionPillsHtml(m.id)}</div>`;
 }
 let lastChatDay = '';
 function withDay(m, meId){
@@ -7320,6 +7392,19 @@ function listenForMessages(){
     })
     .subscribe(rtStatus('msg'));
 }
+function listenForMessageReactions(){
+  if(!currentUser)return;
+  if(reactionChannel){try{sb.removeChannel(reactionChannel);}catch(e){}reactionChannel=null;}
+  reactionChannel=sb.channel('sphere-message-reactions-'+currentUser.id)
+    .on('postgres_changes',{event:'*',schema:'public',table:'sp_message_reactions'},payload=>{
+      const row=(payload && payload.new && payload.new.message_id) ? payload.new : (payload && payload.old ? payload.old : null);
+      if(!row || !row.message_id)return;
+      const id=String(row.message_id);
+      if(!document.querySelector('#chatBox .chat-bubble[data-id="'+CSS.escape(id)+'"]'))return;
+      refreshMessageReactions(id);
+    })
+    .subscribe();
+}
 
 SCREENS.chatList = async () => {
   const user = getCurrentUser();
@@ -7379,7 +7464,9 @@ SCREENS.chatThread = async () => {
   if(error && currentChatJob && /job_id|column|schema cache/i.test(error.message || '')){ currentChatJob = null; return SCREENS.chatThread(); }
   if(chatJob && ![chatJob.clientId, chatJob.assignedEditor].includes(currentChatWith)){ currentChatJob = null; return SCREENS.chatThread(); }   // project tag does not belong to this chat
   if(error) console.error(error);
+  await loadMessageReactions(data || []);
   listenForMessages();
+  listenForMessageReactions();
   sphereRestoreOutbox();
   markRead(currentChatWith);
   lastChatDay = '';
