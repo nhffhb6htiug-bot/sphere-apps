@@ -17,8 +17,8 @@ jobs:
     steps:
       - name: Ping Supabase database
         env:
-          SUPABASE_URL: https://abxrlvigoouwbunnurkc.supabase.co
-          SUPABASE_KEY: sb_publishable_afzJDg4xrHCGuLCkqSFvcw_UYuWBrtw
+          SUPABASE_URL: https://mljifvndqzmpwzpdsisb.supabase.co
+          SUPABASE_KEY: sb_publishable_NMDdLfHNrVSXFBWwFD-ulg_dh_YU5Kr
         run: |
           code=$(curl -s -o /dev/null -w "%{http_code}" "$SUPABASE_URL/rest/v1/profiles?select=id&limit=1" -H "apikey: $SUPABASE_KEY")
           echo "Supabase replied: $code"
