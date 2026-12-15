@@ -21,8 +21,8 @@ Sphere by Syahi Films connects clients with video editors. This file describes h
 | Website | `index.html.html` (one file, ~670 KB) | Render static site. Build command copies it to `index.html`. No build step. |
 | Android app | `android-native/` (Kotlin, Jetpack Compose) | Built by GitHub Actions on every change in that folder → `builds/Sphere-native.apk` |
 | Hosting | Render (free static site) | Auto-deploys on every commit to `main` |
-| Backend | Supabase project `pwcchgjsgkwrsvbzqspp` (free plan) | Kept awake daily by `.github/workflows/keep-supabase-awake.yml` |
-| Proxy | Cloudflare Worker `sphere-api.niteshkumarmatho37.workers.dev` | Both apps talk to Supabase only through this |
+| Backend | Supabase project `mljifvndqzmpwzpdsisb` (free plan) | Kept awake daily by `.github/workflows/keep-supabase-awake.yml` |
+| Proxy | Supabase `mljifvndqzmpwzpdsisb` direct API | Web and Android use the new production project |
 | Payments | Razorpay (test key `rzp_test_…`) | Order → verify → escrow → `release-payout` (Route) or `refund-payment` |
 | AI | Edge Function `sphere-ai` (Google Gemini, free tier) | Key is a Supabase secret, never in the app |
 
@@ -80,7 +80,7 @@ The script starts with a **map of headings**. Search for them:
 ### Login, session and access (Part 2)
 * **Register:** email + password (role Client or Editor, phone) or Google (then pick role + phone). Nobody can register as Admin — the database turns it into Client.
 * **Login:** email/password or Google. Admins land on the Admin Panel, everyone else on Home.
-* **Session:** kept in the browser (`sb-pwcchgjsgkwrsvbzqspp-auth-token`) and refreshed automatically. If the session ends (logout in another tab, expired login) the app clears everything and returns to the welcome screen.
+* **Session:** kept in the browser (`sb-mljifvndqzmpwzpdsisb-auth-token`) and refreshed automatically. If the session ends (logout in another tab, expired login) the app clears everything and returns to the welcome screen.
 * **Logout:** clears the user, chat connection, Admin PIN, open job/chat and AI history.
 * **Every screen is checked** by `routeGate()` inside `nav()` using `ROUTE_ACCESS`:
 
