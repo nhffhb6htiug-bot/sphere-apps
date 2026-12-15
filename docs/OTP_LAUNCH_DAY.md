@@ -9,7 +9,7 @@ Today the OTP login is built and tested but **OFF** (`sp_settings.otp_login = 0`
 
 ## Launch day (in this order — Claude does steps 2–9 with you)
 1. Supabase → Authentication → **Providers → Phone → Enable**.
-2. Supabase → Authentication → **Hooks → Send SMS hook → HTTPS** → URL `https://pwcchgjsgkwrsvbzqspp.supabase.co/functions/v1/sphere-otp` → **Generate secret** → copy it.
+2. Supabase → Authentication → **Hooks → Send SMS hook → HTTPS** → URL `https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-otp` → **Generate secret** → copy it.
 3. Supabase → Edge Functions → Secrets: `SEND_SMS_HOOK_SECRET` (step 2), `MSG91_AUTHKEY`, `MSG91_SMS_TEMPLATE_ID`, `MSG91_WA_NUMBER`, `MSG91_WA_TEMPLATE` (optional `MSG91_WA_LANG`, `MSG91_WA_NAMESPACE`).
 4. Test with your own number while the switch is still OFF (Claude can call the login screen directly).
 5. **Delete all old accounts** (owner decision, 22 Oct: all accounts incl. admins, no backup). Claude runs it carefully (storage files, data, auth users).
