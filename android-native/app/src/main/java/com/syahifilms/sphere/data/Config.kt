@@ -4,7 +4,7 @@ package com.syahifilms.sphere.data
 object Config {
     // All traffic goes through Sphere's Cloudflare proxy (works even where ISPs block *.supabase.co)
     const val SUPABASE_URL = "https://mljifvndqzmpwzpdsisb.supabase.co"
-    const val SUPABASE_KEY = "sb_publishable_M8dweSjU8gW45msJ_Gt4Lw_eAm3RALW"
+    const val SUPABASE_KEY = "sb_publishable_NMDdLfHNrVSXFBWwFD-ulg_dh_YU5Kr"
     const val GOOGLE_WEB_CLIENT_ID = "258192736968-ocmgvgkm00t0sglunn6tqgodpf6d4ak2.apps.googleusercontent.com"
     const val WEBSITE = "https://sphere-live.onrender.com"
     const val FEE_PERCENT = 5   // default only; real value comes from Admin Panel → Settings
