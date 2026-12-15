@@ -87,7 +87,7 @@ self.addEventListener('fetch', (event) => {
 
 // Tapping a message notification opens (or focuses) Sphere
 // Phone push (sent by the sphere-push function). If Sphere is on screen it shows the message itself.
-const SPHERE_API = self.location.hostname === 'sphere-live.onrender.com' ? self.location.origin + '/sb' : 'https://sphere-api.niteshkumarmatho37.workers.dev';
+const SPHERE_API = 'https://mljifvndqzmpwzpdsisb.supabase.co';
 function sphereAck(d) {          // tells the sender's chat "delivered" (✓✓) — only with the receipt token from the server
   if (!d || !d.ack || !d.id) return Promise.resolve();
   return fetch(SPHERE_API + '/functions/v1/sphere-push', { method: 'POST', headers: { 'Content-Type': 'application/json' },
