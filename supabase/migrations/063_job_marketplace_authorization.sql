@@ -228,8 +228,6 @@ $$;
 revoke all on function public.sp_bid_counts(uuid[]) from public, anon;
 grant execute on function public.sp_bid_counts(uuid[]) to authenticated;
 
-grant usage on schema sphere_staging_private to authenticated;
-grant execute on function exists (select 1 from public.profiles ap where ap.id=me and upper(btrim(ap.role))='ADMIN' and not coalesce(ap.suspended,false)) to authenticated;
 
 insert into public.sp_schema_versions(version,name)
 values('063','Job marketplace visibility + authenticated editor bidding authorization')
