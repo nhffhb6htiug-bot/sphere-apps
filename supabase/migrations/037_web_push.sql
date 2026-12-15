@@ -108,7 +108,7 @@ begin
     begin
       select trigger_secret into s from sphere_private.push_config where id = 1;
       perform net.http_post(
-        url := 'https://pwcchgjsgkwrsvbzqspp.supabase.co/functions/v1/sphere-push',
+        url := 'https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-push',
         body := jsonb_build_object('id', NEW.id),
         headers := jsonb_build_object('Content-Type', 'application/json', 'x-sphere-push', s),
         timeout_milliseconds := 8000);
@@ -128,7 +128,7 @@ begin
     -- a delivery that got stuck while "sending" for 5+ minutes is retried
     update public.sp_notifications set push_status = 'pending' where push_status = 'sending' and created_at < now() - interval '5 minutes' and created_at > now() - interval '1 day';
     select trigger_secret into s from sphere_private.push_config where id = 1;
-    perform net.http_post(url := 'https://pwcchgjsgkwrsvbzqspp.supabase.co/functions/v1/sphere-push', body := '{"sweep": true}'::jsonb,
+    perform net.http_post(url := 'https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-push', body := '{"sweep": true}'::jsonb,
       headers := jsonb_build_object('Content-Type', 'application/json', 'x-sphere-push', s), timeout_milliseconds := 20000);
   end if;
 end $$;
