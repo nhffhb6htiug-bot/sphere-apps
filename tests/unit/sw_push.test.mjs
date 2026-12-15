@@ -37,7 +37,7 @@ l = await click([], { chatWith: S });
 check('C3 tapping a chat notification still opens that chat', l.opened[0] === '/?chat=' + S);
 l = await push([], { id: 'n9', title: 'Yhiyhi', body: 'hi', category: 'messages', sender_id: S, tag: 'chat-' + S, ack: 'a'.repeat(64) });
 const f = l.fetched[0]; const fb = f && JSON.parse(f.i.body);
-check('R1 a chat push tells the server "delivered" (✓✓) with its receipt token', l.shown.length === 1 && f && f.u === 'https://sphere-live.onrender.com/sb/functions/v1/sphere-push' && fb.action === 'delivered' && fb.id === 'n9' && fb.token === 'a'.repeat(64));
+check('R1 a chat push tells the server "delivered" (✓✓) with its receipt token', l.shown.length === 1 && f && f.u === 'https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-push' && fb.action === 'delivered' && fb.id === 'n9' && fb.token === 'a'.repeat(64));
 l = await push(['visible'], { id: 'n10', title: 'x', category: 'messages', sender_id: S, ack: 'b'.repeat(64) });
 check('R2 …also when Sphere is on screen', l.fetched.length === 1 && l.shown.length === 0);
 l = await push([], { id: 'n11', title: 'New bid', category: 'bids' });
