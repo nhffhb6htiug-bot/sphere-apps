@@ -137,8 +137,7 @@ class MainActivity : ComponentActivity() {
         if (uri.path?.endsWith("/auth/v1/authorize") != true) return false
         return uri.host in setOf(
             "sphere-live.onrender.com",
-            "sphere-api.niteshkumarmatho37.workers.dev",
-            "pwcchgjsgkwrsvbzqspp.supabase.co"
+            "mljifvndqzmpwzpdsisb.supabase.co"
         )
     }
 
