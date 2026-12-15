@@ -72,7 +72,7 @@ with check (
 grant select, insert, update on public.sp_applications to authenticated;
 revoke delete, truncate, references, trigger on public.sp_applications from anon, authenticated;
 
-create or replace function sphere_staging_private.guard_marketplace_bid()
+create or replace function public.sp_marketplace_bid_guard()
 returns trigger
 language plpgsql
 set search_path = ''
@@ -114,11 +114,11 @@ begin
 end;
 $$;
 
-revoke all on function sphere_staging_private.guard_marketplace_bid() from public, anon, authenticated;
+revoke all on function public.sp_marketplace_bid_guard() from public, anon, authenticated;
 drop trigger if exists staging_marketplace_bid_guard on public.sp_applications;
 create trigger staging_marketplace_bid_guard
 before insert or update on public.sp_applications
-for each row execute function sphere_staging_private.guard_marketplace_bid();
+for each row execute function public.sp_marketplace_bid_guard();
 
 create or replace function public.sp_bid_eligibility(p_editor uuid default auth.uid(), p_job uuid default null)
 returns jsonb
@@ -178,13 +178,13 @@ declare
 begin
   if me is null then raise exception 'Please sign in again.'; end if;
   if not exists (select 1 from public.profiles p where p.id=me and upper(btrim(p.role))='CLIENT' and not coalesce(p.suspended,false))
-     and not sphere_staging_private.admin_user() then
+     and not exists (select 1 from public.profiles ap where ap.id=me and upper(btrim(ap.role))='ADMIN' and not coalesce(ap.suspended,false)) then
     raise exception 'Only an active client can choose an editor.';
   end if;
   select * into a from public.sp_applications where id=p_application;
   if not found then raise exception 'This bid does not exist.'; end if;
   select * into j from public.sp_jobs where id=a.job_id for update;
-  if not found or (j.client_id is distinct from me and not sphere_staging_private.admin_user()) then
+  if not found or (j.client_id is distinct from me and not exists (select 1 from public.profiles ap where ap.id=me and upper(btrim(ap.role))='ADMIN' and not coalesce(ap.suspended,false))) then
     raise exception 'Only the client who posted this job can choose an editor.';
   end if;
   if j.status <> 'open' or j.assigned_editor is not null or a.status <> 'pending' then
@@ -229,7 +229,7 @@ revoke all on function public.sp_bid_counts(uuid[]) from public, anon;
 grant execute on function public.sp_bid_counts(uuid[]) to authenticated;
 
 grant usage on schema sphere_staging_private to authenticated;
-grant execute on function sphere_staging_private.admin_user() to authenticated;
+grant execute on function exists (select 1 from public.profiles ap where ap.id=me and upper(btrim(ap.role))='ADMIN' and not coalesce(ap.suspended,false)) to authenticated;
 
 insert into public.sp_schema_versions(version,name)
 values('063','Job marketplace visibility + authenticated editor bidding authorization')
