@@ -145,7 +145,7 @@ begin
   select trigger_secret into s from sphere_private.push_config where id=1;
   if coalesce(s,'')='' then return; end if;
   perform net.http_post(
-    url:='https://pwcchgjsgkwrsvbzqspp.supabase.co/functions/v1/sphere-cleanup',
+    url:='https://mljifvndqzmpwzpdsisb.supabase.co/functions/v1/sphere-cleanup',
     body:=jsonb_build_object('requested_at',now()),
     headers:=jsonb_build_object('Content-Type','application/json','x-sphere-cleanup',s),
     timeout_milliseconds:=60000
