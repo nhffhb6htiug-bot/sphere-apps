@@ -6021,7 +6021,8 @@ async function editorHomeScreen(user){
     sb.from('sp_jobs').select('*').eq('status', 'negotiating').eq('assigned_editor', user.id).order('created_at', { ascending: false })
   ]);
   if(openRes.error) console.error(openRes.error);
-  workJobs = (openRes.data || []).map(mapJob);
+  workJobs = (openRes.data || []).map(mapJob)
+    .filter(j => j.clientId !== user.id && j.status === 'open' && j.assignedEditor !== user.id && !isExpired(j));
   workMine = user.categories && user.categories.length ? user.categories : (user.category ? [user.category] : []);
   const negotiating = (negRes.data || []).map(mapJob);
   return `
@@ -9952,6 +9953,8 @@ function filterJobs(jobs, user, ctx){
   const mineCats = (user.categories && user.categories.length) ? user.categories : (user.category ? [user.category] : []);
   const min = Number(f.min) || 0, max = Number(f.max) || 0, due = Number(f.due) || 0;
   let out = jobs.filter(j => {
+    // Defence in depth: marketplace cards are only for other clients' eligible open jobs.
+    if(j.clientId === user.id || j.status !== 'open' || j.assignedEditor === user.id || isExpired(j)) return false;
     if(q && ![j.title, j.category, j.desc, j.styleNotes, j.language, j.videoFormat].join(' ').toLowerCase().includes(q)) return false;
     if(f.cat === 'mine' && mineCats.length && !mineCats.includes(j.category)) return false;
     if(f.cat && f.cat !== 'mine' && j.category !== f.cat) return false;
@@ -10003,11 +10006,20 @@ function openBid(id){ currentJobId = id; nav('jobBidScreen'); }
 
 // ---- Who may bid: from the database, or today's rule if 006 isn't installed yet
 async function bidEligibility(user, jobId){
+  if(!user || !user.id || user.baseRole !== 'editor'){
+    return { ok: false, code: 'not_editor', message: 'Only editor accounts can place bids.' };
+  }
   try {
     const { data, error } = await sb.rpc('sp_bid_eligibility', { p_editor: user.id, p_job: jobId });
-    if(!error && data) return data;
-  } catch(e) {}
-  return { ok: true, code: user.verified ? 'verified' : 'unverified' };   // every editor can bid; clients see who is verified
+    if(error || !data || typeof data.ok !== 'boolean'){
+      console.error('Bid eligibility check failed:', error || 'invalid response');
+      return { ok: false, code: 'eligibility_unavailable', message: 'Bidding is temporarily unavailable. Please try again shortly.' };
+    }
+    return data;
+  } catch(e) {
+    console.error('Bid eligibility check failed:', e);
+    return { ok: false, code: 'eligibility_unavailable', message: 'Bidding is temporarily unavailable. Please try again shortly.' };
+  }
 }
 
 // ---- Editor: job details + bid form (new bid, or edit a pending one)
@@ -10087,6 +10099,8 @@ async function submitBid(jobId){
   if(msg.length < 20){ alert('Write a short message to the client (at least 20 letters).'); return; }
   const job = await getJob(jobId);
   if(!job) return;
+  const eligibility = await bidEligibility(user, jobId);
+  if(!eligibility.ok){ alert(eligibility.message || 'You are not eligible to bid on this job.'); return; }
   const btn = document.getElementById('bidBtn'); if(btn) btn.disabled = true;
   const { data: existing } = await sb.from('sp_applications').select('id, status').eq('job_id', jobId).eq('editor_id', user.id).maybeSingle();
   let res;
