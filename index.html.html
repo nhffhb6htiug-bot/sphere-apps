@@ -12442,7 +12442,16 @@ SCREENS.admin = async (data) => {
 
 // ---- 1) Overview
 async function adminOverviewTab(ov){
-  if(!ov || ov._error) return `<div class="card" style="border:1.5px solid #e67e22;"><p style="font-size:12px;">⚙️ This part needs the latest database update (<b>014_admin_panel.sql</b>).</p></div><button class="btn btn-outline" style="margin-bottom:12px;" onclick="nav('adminClassic')">Open classic tools</button>` + systemStatusCard(await loadSystemStatus());
+  if(!ov || ov._error) {
+    const counts = await adminRpc('sp_admin_role_counts').catch(() => null);
+    if(counts) {
+      const stat = (n,l) => `<div class="ad-stat"><b>${Number(n||0)}</b><span>${l}</span></div>`;
+      return `<div class="ad-grid">${stat(counts.clients,'Clients')}${stat(counts.editors,'Editors')}${stat(counts.verified_editors,'Verified editors')}${stat(counts.total_users,'Total users')}</div>
+        <div class="card" style="border:1.5px solid #e67e22;"><p style="font-size:12px;">Some detailed overview metrics need a database update. User counts are live.</p></div>
+        <button class="btn btn-outline" style="margin-bottom:12px;" onclick="nav('adminClassic')">Open classic tools</button>` + systemStatusCard(await loadSystemStatus());
+    }
+    return `<div class="card" style="border:1.5px solid #e67e22;"><p style="font-size:12px;">⚙️ Admin overview could not load. Please refresh or open classic tools.</p></div><button class="btn btn-outline" style="margin-bottom:12px;" onclick="nav('adminClassic')">Open classic tools</button>` + systemStatusCard(await loadSystemStatus());
+  }
   const st = (n, l, tab) => `<div class="ad-stat" ${tab ? `style="cursor:pointer;" onclick="nav('admin', { tab: '${tab}' })"` : ''}><b>${n}</b><span>${l}</span></div>`;
   const p = ov.pending || {}, r = ov.revenue || {};
   const todo = [
