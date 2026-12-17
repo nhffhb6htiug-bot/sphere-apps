@@ -12423,6 +12423,17 @@ SCREENS.admin = async (data) => {
     return pcAdminShell(adminTab, userStats + desktopBody, { pin: ADMIN_PIN ? '' : adminPinCard(pinSet) });
   }
   const wide = (window.innerWidth >= 700 && document.documentElement.classList.contains('os-other')) ? `<button class="btn-sm" style="float:right; margin-top:-34px;" onclick="pcAdminSetPhoneView(false)">🖥 PC view</button>` : '';
+  // Keep the Client/Editor summary visible on mobile even when Users is selected.
+  let mobileUserCounts = (ov && !ov._error) ? {
+    clients: ov.clients, editors: ov.editors, verified_editors: ov.verified_editors, total_users: ov.users
+  } : null;
+  if(!mobileUserCounts) mobileUserCounts = await adminRpc('sp_admin_role_counts').catch(() => null);
+  const mobileUserCards = mobileUserCounts ? `<div class="ad-grid" aria-label="User counts">
+    <div class="ad-stat"><b>${Number(mobileUserCounts.clients||0)}</b><span>Clients</span></div>
+    <div class="ad-stat"><b>${Number(mobileUserCounts.editors||0)}</b><span>Editors</span></div>
+    <div class="ad-stat"><b>${Number(mobileUserCounts.verified_editors||0)}</b><span>Verified editors</span></div>
+    <div class="ad-stat"><b>${Number(mobileUserCounts.total_users||0)}</b><span>Total users</span></div>
+  </div>` : '';
   return `
   <div class="header admin-panel-heading"><button class="back-btn" onclick="nav('profile')">‹</button><h1>Admin Panel</h1><p>Sphere by Syahi Films</p>${wide}
     <details class="admin-actions-menu">
@@ -12435,6 +12446,7 @@ SCREENS.admin = async (data) => {
   </div>
   <div class="screen" style="padding-top:0;">
     ${adminPinCard(pinSet)}
+    ${mobileUserCards}
     <div class="ad-active-section">${esc((ADMIN_TABS.find(([k])=>k===adminTab)||ADMIN_TABS[0])[1])}</div>
     ${body}
   </div>`;
