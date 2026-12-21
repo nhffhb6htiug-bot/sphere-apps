@@ -2,10 +2,10 @@
 // Only static public assets may enter Cache Storage. In particular, Supabase
 // responses and account data are never cached, even if proxied by this origin.
 const CACHE = 'sphere-pastel-startup-v20';
-const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png',
+const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html',
   '/vendor/supabase-2.117.2.js', '/sphere-dark-theme.css', '/sphere-desktop.css'];
 const STATIC_INFLIGHT = new Map();
-const STATIC_ASSETS = /^\/(?:img\/[^?#]+|vendor\/supabase-2\.117\.2\.js|(?:icon|apple-touch-icon|notif-icon|notif-badge|favicon)[^/]*\.(?:png|webp|svg|ico)|sphere-(?:dark-theme|desktop)\.css|manifest\.json)$/i;
+const STATIC_ASSETS = /^\/(?:offline-game\.html|img\/[^?#]+|vendor\/supabase-2\.117\.2\.js|(?:icon|apple-touch-icon|notif-icon|notif-badge|favicon)[^/]*\.(?:png|webp|svg|ico)|sphere-(?:dark-theme|desktop)\.css|manifest\.json)$/i;
 const CACHE_FIRST = /^\/(?:img\/[^?#]+\.(?:webp|png|jpe?g|svg)|vendor\/supabase-2\.117\.2\.js)$/i;
 const PRIVATE_PREFIX = /^\/(?:sb(?:\/|$)|api(?:\/|$)|rest\/v1(?:\/|$)|auth\/v1(?:\/|$)|functions\/v1(?:\/|$)|storage\/v1(?:\/|$))/i;
 
@@ -32,11 +32,13 @@ self.addEventListener('fetch', (event) => {
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then((res) => {
-        if (res && res.ok && (url.pathname === '/' || url.pathname === '/index.html')) {
-          event.waitUntil(caches.open(CACHE).then((c) => c.put('/', res.clone())).catch(() => {}));
+        if (res && res.ok && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/offline-game.html')) {
+          const cachePath = url.pathname === '/offline-game.html' ? '/offline-game.html' : '/';
+          event.waitUntil(caches.open(CACHE).then((c) => c.put(cachePath, res.clone())).catch(() => {}));
         }
         return res;
-      }).catch(() => caches.match('/').then((r) => r || Response.error()))
+      }).catch(() => caches.match(url.pathname === '/offline-game.html' ? '/offline-game.html' : '/')
+        .then((r) => r || Response.error()))
     );
     return;
   }

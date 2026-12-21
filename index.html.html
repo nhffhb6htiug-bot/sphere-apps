@@ -2907,8 +2907,11 @@ function netNotice(){
   if(!netIsDown()){ if(el) el.remove(); return; }
   if(!el && document.body){
     el = document.createElement('div'); el.id = 'netBanner';
-    el.textContent = '⚠️ Can\u2019t reach Sphere right now — check your internet. Some things may not show until it is back.';
-    el.style.cssText = 'position:fixed; left:0; right:0; top:0; z-index:9997; background:#b91c1c; color:#fff; font:600 12px Arial, sans-serif; text-align:center; padding:calc(5px + env(safe-area-inset-top, 0px)) 8px 5px;';
+    el.innerHTML = '<span>⚠️ Can\u2019t reach Sphere right now — some things may not load.</span><button type="button" aria-label="Play Sphere Runner offline">Play offline</button>';
+    el.style.cssText = 'position:fixed; left:0; right:0; top:0; z-index:9997; display:flex; flex-wrap:wrap; align-items:center; justify-content:center; gap:7px; background:#c02e79; color:#fff; font:600 12px Arial, sans-serif; text-align:center; padding:calc(5px + env(safe-area-inset-top, 0px)) 8px 5px;';
+    const gameButton = el.querySelector('button');
+    gameButton.style.cssText = 'border:1px solid #fff9; border-radius:999px; padding:5px 11px; background:#fff; color:#a51e60; font:700 12px Arial,sans-serif; cursor:pointer;';
+    gameButton.addEventListener('click', openOfflineGame);
     document.body.appendChild(el);
   }
   // cards that say "needs the latest database update" are wrong while the server is unreachable
@@ -2918,6 +2921,25 @@ function netNotice(){
       n.innerHTML = '<p style="font-size:12px;">📶 Could not load this part — Sphere could not be reached. Please check your internet and try again.</p>';
     }
   });
+}
+let offlineGameDialog = null;
+function openOfflineGame(){
+  if(offlineGameDialog){ offlineGameDialog.focus(); return; }
+  const overlay = document.createElement('div');
+  overlay.id = 'sphereOfflineGame';
+  overlay.tabIndex = -1;
+  overlay.setAttribute('role','dialog');
+  overlay.setAttribute('aria-modal','true');
+  overlay.setAttribute('aria-label','Sphere offline game');
+  overlay.style.cssText = 'position:fixed; inset:0; z-index:2147483000; display:flex; flex-direction:column; background:#fff5fa;';
+  overlay.innerHTML = '<header style="height:54px; flex:0 0 54px; display:flex; align-items:center; justify-content:space-between; gap:12px; padding:0 14px; color:#4b2740; background:#fff; border-bottom:1px solid #f2dce8; font:700 14px system-ui,sans-serif;"><span>Sphere Arcade <small style="display:block; color:#9d6683; font-size:10px; font-weight:600;">OFFLINE GAME</small></span><button type="button" aria-label="Close offline game" style="border:0; border-radius:999px; padding:9px 14px; background:#fce5f0; color:#a51e60; font:700 13px system-ui,sans-serif; cursor:pointer;">Back to Sphere</button></header><iframe title="Sphere Runner offline game" src="/offline-game.html" allow="autoplay" style="width:100%; height:calc(100% - 54px); border:0; background:#fff5fa;"></iframe>';
+  overlay.querySelector('button').addEventListener('click', () => {
+    overlay.remove();
+    offlineGameDialog = null;
+  });
+  document.body.appendChild(overlay);
+  offlineGameDialog = overlay;
+  overlay.focus();
 }
 // Add-on: gracefully refresh the active Home dashboard when a connection returns.
 // Never reload a form, chat draft, payment page, or project workflow automatically.
@@ -2933,6 +2955,7 @@ window.addEventListener('online', () => {
     else renderClientDashboard();
   }, 800);
 });
+if(!navigator.onLine){ NET_DOWN_AT = Date.now(); netNotice(); }
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'sb-' + SPHERE_CONFIG.supabaseProjectRef + '-auth-token' }, global: { fetch: trackedFetch } });
 // Razorpay public merchant key comes from each server-created order, never from a stale HTML constant.

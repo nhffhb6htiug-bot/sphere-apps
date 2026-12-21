@@ -65,6 +65,11 @@ function createWorker() {
   }
   return {
     dispatch,
+    install: async () => {
+      let completed;
+      handlers.get('install')({ waitUntil: p => { completed = Promise.resolve(p); } });
+      await completed;
+    },
     calls: () => calls.slice(),
     cacheKeys: () => [...stored.keys()],
     offline: v => { networkDown = v; },
@@ -130,6 +135,14 @@ test('offline navigation uses cached HTML shell; no private query is stored as c
   const keys = sw.cacheKeys();
   assert.ok(keys.includes('https://sphere.syahi.online/'));
   assert.ok(!keys.some(k => k.includes('chat=')));
+});
+
+test('offline game navigation falls back to its own cached page, not the app shell', async () => {
+  const sw = createWorker();
+  await sw.install();
+  sw.offline(true);
+  assert.equal((await sw.dispatch('/offline-game.html', 'navigate')).handled, true);
+  assert.equal(sw.lastResponse()?.url, '/offline-game.html');
 });
 
 test('offline versioned CSS falls back to its precached unversioned resource', async () => {
