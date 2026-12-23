@@ -31,6 +31,9 @@ with sync_playwright() as p:
     # L1 last seen appears on opening the chat, without waiting for the live channel
     pg.wait_for_timeout(800)
     ok('L1 last seen shows soon after opening the chat', 'last seen' in pg.evaluate("() => (document.getElementById('chSeen') || {}).textContent || ''"), pg.evaluate("() => (document.getElementById('chSeen') || {}).textContent || ''"))
+    # U1 opening a chat resumes at the first unread incoming message, not the top or newest message
+    unread_pos = pg.evaluate("""() => { const e = document.querySelector('#chatBox .chat-bubble[data-id="m-a"]'); if(!e) return null; const r=e.getBoundingClientRect(); return {top:r.top,bottom:r.bottom,height:innerHeight}; }""")
+    ok('U1 first unread message is brought into view on chat open', unread_pos is not None and unread_pos['bottom'] > 0 and unread_pos['top'] < unread_pos['height'], str(unread_pos))
     # D1 long-press → menu → Delete for me → bubble gone, stays gone after reopening
     pg.evaluate("""() => { const el = document.querySelector('#chatBox .chat-bubble[data-id="m-a"]'); const r = el.getBoundingClientRect(); const t = new Touch({ identifier: 9, target: el, clientX: r.left + 30, clientY: r.top + 10 });
         el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t], changedTouches: [t] })); }""")
