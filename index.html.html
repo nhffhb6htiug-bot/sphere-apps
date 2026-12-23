@@ -12452,10 +12452,10 @@ SCREENS.admin = async (data) => {
   } : null;
   if(!mobileUserCounts) mobileUserCounts = await adminRpc('sp_admin_role_counts').catch(() => null);
   const mobileUserCards = mobileUserCounts ? `<div class="ad-grid" aria-label="User counts">
-    <div class="ad-stat"><b>${Number(mobileUserCounts.clients||0)}</b><span>Clients</span></div>
-    <div class="ad-stat"><b>${Number(mobileUserCounts.editors||0)}</b><span>Editors</span></div>
-    <div class="ad-stat"><b>${Number(mobileUserCounts.verified_editors||0)}</b><span>Verified editors</span></div>
-    <div class="ad-stat"><b>${Number(mobileUserCounts.total_users||0)}</b><span>Total users</span></div>
+    <button type="button" class="ad-stat" onclick="adminOpenUsersByRole('CLIENT')" aria-label="Show all clients"><b>${Number(mobileUserCounts.clients||0)}</b><span>Clients</span></button>
+    <button type="button" class="ad-stat" onclick="adminOpenUsersByRole('EDITOR')" aria-label="Show all editors"><b>${Number(mobileUserCounts.editors||0)}</b><span>Editors</span></button>
+    <button type="button" class="ad-stat" onclick="adminOpenUsersByRole('VERIFIED')" aria-label="Show verified editors"><b>${Number(mobileUserCounts.verified_editors||0)}</b><span>Verified editors</span></button>
+    <button type="button" class="ad-stat" onclick="adminOpenUsersByRole('all')" aria-label="Show all users"><b>${Number(mobileUserCounts.total_users||0)}</b><span>Total users</span></button>
   </div>` : '';
   return `
   <div class="header admin-panel-heading"><button class="back-btn" onclick="nav('profile')">‹</button><h1>Admin Panel</h1><p>Sphere by Syahi Films</p>${wide}
@@ -12487,7 +12487,7 @@ async function adminOverviewTab(ov){
     }
     return `<div class="card" style="border:1.5px solid #e67e22;"><p style="font-size:12px;">⚙️ Admin overview could not load. Please refresh or open classic tools.</p></div><button class="btn btn-outline" style="margin-bottom:12px;" onclick="nav('adminClassic')">Open classic tools</button>` + systemStatusCard(await loadSystemStatus());
   }
-  const st = (n, l, tab) => `<div class="ad-stat" ${tab ? `style="cursor:pointer;" onclick="nav('admin', { tab: '${tab}' })"` : ''}><b>${n}</b><span>${l}</span></div>`;
+  const st = (n, l, tab, role) => `<button type="button" class="ad-stat" ${role ? `onclick="adminOpenUsersByRole('${role}')"` : tab ? `onclick="nav('admin', { tab: '${tab}' })"` : ''}><b>${n}</b><span>${l}</span></button>`;
   const p = ov.pending || {}, r = ov.revenue || {};
   const todo = [
     [p.disputes, 'Open disputes / reviews', 'disputes'], [p.verifications, 'Editors waiting for verification', 'verification'],
@@ -12497,8 +12497,8 @@ async function adminOverviewTab(ov){
   ].filter(x => Number(x[0]));
   return `
     <div class="ad-grid">
-      ${st(ov.users, 'Total users', 'users')}${st(ov.clients, 'Clients', 'users')}
-      ${st(ov.editors, 'Editors', 'users')}${st(ov.verified_editors, 'Verified editors', 'verification')}
+      ${st(ov.users, 'Total users', 'users', 'all')}${st(ov.clients, 'Clients', 'users', 'CLIENT')}
+      ${st(ov.editors, 'Editors', 'users', 'EDITOR')}${st(ov.verified_editors, 'Verified editors', 'users', 'VERIFIED')}
       ${st(ov.active_projects, 'Active projects', 'projects')}${st(ov.completed, 'Completed projects', 'projects')}
       ${st(ov.pending_payments, 'Waiting for payment', 'payments')}${st(ov.pending_refunds, 'Refunds in progress', 'payments')}
     </div>
@@ -12760,6 +12760,14 @@ async function adminReveal(strikeId){
  function adminEditorProfileShortcut(){
    return `<button type="button" class="btn-sm au-open-profiles" onclick="adminOpenEditorProfiles()">🎬 All Editor Profiles · Complete / Partial / Incomplete</button>`;
  }
+ function adminOpenUsersByRole(role){
+   if(!isAdminUser(getCurrentUser())){ alert('Admins only.'); return; }
+   adminUserSearch='';
+   adminUserCompletion='all';
+   adminUserVerification=role==='VERIFIED'?'verified':'all';
+   adminUserRole=role==='VERIFIED'?'EDITOR':(role||'all');
+   nav('admin',{tab:'users'});
+ }
  function adminOpenEditorProfiles(){
    adminUserRole='EDITOR'; adminUserSearch=''; adminUserCompletion='all'; adminUserVerification='all';
    nav('admin',{tab:'users'});
@@ -12808,6 +12816,9 @@ async function adminReveal(strikeId){
    const tagged=(rows||[]).map(row=>{
      const p=editors?byId.get(String(row.id)):null;
      return {row,profile:p?adminEditorProfileState(p,videos):'unknown',verified:p?p.is_verified===true:!!row.verified};
+   }).sort((a,b)=>{
+     const da=Date.parse(a.row.created_at||'')||0, db=Date.parse(b.row.created_at||'')||0;
+     return db-da || String(a.row.id||'').localeCompare(String(b.row.id||''));
    });
    const isMatch=(p,v)=>(adminUserCompletion==='all'||adminUserCompletion===p) &&
      (adminUserVerification==='all'||v===(adminUserVerification==='verified'));
@@ -12836,12 +12847,13 @@ async function adminReveal(strikeId){
        ${portfolioRes&&portfolioRes.error?'<p class="au-filter-note">⚠ Uploaded portfolio videos could not be checked. Counts may be incomplete.</p>':''}
        <p class="au-filter-note" id="auShowing" role="status">Showing ${initial} of ${tagged.length} editors matching this search</p>
      </div>`:adminEditorProfileShortcut()}
+     <p class="muted" style="font-size:11px;margin:8px 2px;">Newest sign-ups appear first.</p>
      <div id="auUserRows">
        ${tagged.map(({row:x,profile,verified})=>`<div class="card ad-row" ${editors?`data-au-editor="1" data-profile="${profile}" data-verified="${verified?'yes':'no'}"`:''} ${editors&&!isMatch(profile,verified)?'style="display:none"':''} onclick="nav('adminUser',{userId:'${esc(x.id)}'})">
          <div class="ad-ic">${x.suspended?'⛔':x.role==='EDITOR'?(x.verified?'✔':'🎬'):x.role==='ADMIN'?'🛠':'👤'}</div>
          <div class="ad-main"><b>${esc(x.name||'-')}</b><small>${esc(x.role)} · ${esc(x.email||'')}${x.strikes?' · '+x.strikes+' strikes':''}${x.rating_avg!=null?' · rating '+x.rating_avg:''} · ${x.projects} projects</small>
            ${editors?`<div class="au-row-tags"><span class="au-row-tag">${profile==='complete'?'✅ Complete':profile==='partial'?'◐ Partial':profile==='incomplete'?'○ Incomplete':'Status unknown'}</span><span class="au-row-tag">${verified?'✔ Verified':'○ Unverified'}</span></div>`:''}
-         </div><b>›</b></div>`).join('')}
+         </div><button type="button" class="btn-sm" style="margin-left:auto;flex-shrink:0;" onclick="event.stopPropagation();adminStartUserChat('${esc(x.id)}')">💬 Chat</button><b>›</b></div>`).join('')}
        <p class="muted" id="auNoUsers" ${editors?initial===0?'':'hidden':tagged.length?'hidden':''}>No users match these filters.</p>
      </div>`;
  }
