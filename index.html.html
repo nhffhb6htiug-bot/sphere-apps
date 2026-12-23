@@ -5461,6 +5461,7 @@ function sphereSyncNavLens(immediate=false){
 // The existing button :active style still provides instant press feedback.
 // The selected glass indicator moves only when the page actually changes.
 
+let SPHERE_PENDING_CHAT_UNREAD_ID = null;
 let NAV_SEQ = 0;     // Part 19.1: only the newest navigation may change the screen
 let NAV_LAST_DATA = '';
 const SUSPENDED_OK = ['suspended', 'support', 'authLanding', 'login', 'signup', 'onboard1', 'splash'];
@@ -5573,6 +5574,13 @@ async function navInner(screen, data){
       hideLoadOverlay();
       if(key && !html.includes('data-sphere-retry="1"')) screenCachePut(key, html);
       if(html !== cached){ const y = cached ? window.scrollY : 0; app.innerHTML = html; if(cached) window.scrollTo(0, y); }
+      if(screen === 'chatThread'){
+        const unreadId = SPHERE_PENDING_CHAT_UNREAD_ID;
+        SPHERE_PENDING_CHAT_UNREAD_ID = null;
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          if(currentScreenName === 'chatThread') { scrollChatToUnread(unreadId); markRead(currentChatWith); }
+        }));
+      }
       SP_NAV_RENDERED_SCREEN = screen;
       if(screen === 'admin') adminAfterRender(adminKeep);
       else if(adminSub && adminKeep) window.scrollTo(0, adminKeep.y);
@@ -7488,12 +7496,9 @@ SCREENS.chatThread = async () => {
   const body = (data || []).map(m => withDay(m, user.id)).join('');
   // Wait until navInner paints the chat DOM, then jump to the unread boundary.
   // A second layout pass handles slower Android phones and late font/layout work.
-  setTimeout(() => {
-    if(currentScreenName === 'chatThread' && currentChatWith === other?.id) {
-      scrollChatToUnread(firstUnread?.id || null);
-      markRead(currentChatWith);
-    }
-  }, 120);
+  // navInner inserts this HTML only after this renderer resolves. Save the target
+  // now; scrolling before insertion silently fails on slower Android devices.
+  SPHERE_PENDING_CHAT_UNREAD_ID = firstUnread?.id || null;
   if(other) setTimeout(() => startChatPresence(other.id), 0);
   return `
   <div class="chat-head" style="flex-wrap:wrap;">
