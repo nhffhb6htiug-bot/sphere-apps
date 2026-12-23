@@ -7439,7 +7439,13 @@ function listenForMessages(){
       const m = payload.new;
       const box = document.getElementById('chatBox');
       const inThread = !!box && currentScreenName === 'chatThread' && m.sender_id === currentChatWith && (!currentChatJob || m.job_id === currentChatJob);
-      if(inThread && box.querySelector(`.chat-bubble[data-id="${m.id}"]`)) return;   // already shown (catch-up got it first)
+      if(inThread && box.querySelector(`.chat-bubble[data-id="${m.id}"]`)){
+        // Catch-up may have rendered this row just before the Realtime event arrived.
+        // Still acknowledge it as read; otherwise a duplicate event can leave the badge stale.
+        if(!document.hidden) markRead(m.sender_id);
+        refreshChatBadge();
+        return;
+      }
       if(inThread){
         if(m.created_at && (!THREAD_SINCE || m.created_at > THREAD_SINCE)) THREAD_SINCE = m.created_at;
         box.insertAdjacentHTML('beforeend', withDay(m, me));
