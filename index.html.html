@@ -7481,7 +7481,7 @@ SCREENS.chatThread = async () => {
   <div class="chat-head" style="flex-wrap:wrap;">
     <button class="ch-back" onclick="${isAdminUser(user) && ADMIN_CHAT_RETURN_USER_ID ? `nav('adminUser',{userId:'${esc(ADMIN_CHAT_RETURN_USER_ID)}'})` : `nav('chatList')`}">‹</button>
     ${avatarHtml(other)}
-    <div class="ch-name" onclick="nav('chatInfo')"><b>${other?esc(chatContactName(other,other.id)):'Chat'}${other ? premiumBadgeSlot(other.id) : ''}</b><small>${chatJob ? '📁 ' + projectCode(chatJob) + ' · ' + esc(chatJob.title || chatJob.category) : roleLine(other)}<span id="chOnline" class="ch-online" hidden> · <i></i>online</span><span id="chTyping" class="ch-online" hidden> · typing…</span><span id="chSeen" class="ch-seen" hidden></span></small></div>
+    <div class="ch-name" onclick="nav('chatInfo')"><b>${esc(chatContactName(other,currentChatWith))}${other ? premiumBadgeSlot(other.id) : ''}</b><small>${chatJob ? '📁 ' + projectCode(chatJob) + ' · ' + esc(chatJob.title || chatJob.category) : roleLine(other)}<span id="chOnline" class="ch-online" hidden> · <i></i>online</span><span id="chTyping" class="ch-online" hidden> · typing…</span><span id="chSeen" class="ch-seen" hidden></span></small></div>
     <button class="ch-more" title="More" onclick="toggleChatMenu(event)">⋮</button>
     <div class="chat-warn" role="note"><span>${CHAT_WARN_TEXT}</span></div>
   </div>
