@@ -5473,7 +5473,7 @@ async function nav(screen, data){
   NAV_PENDING = k;
   const early = setTimeout(() => { if(NAV_PENDING !== k) return; const ck = swrKey(screen, data); if(!(ck && screenCacheHas(ck)) && !(screen === 'admin' && currentScreenName === 'admin' && !(data && data.tab === 'classic'))) showLoadOverlay(); }, 180);
   try { return await navInner(screen, data); }
-  finally { clearTimeout(early); if(NAV_PENDING === k){ NAV_PENDING = null; hideLoadOverlay(); sphereSyncNavLens(); } }
+  finally { clearTimeout(early); if(NAV_PENDING === k){ NAV_PENDING = null; hideLoadOverlay(); sphereSyncNavLens(); try { rtPollSchedule(); } catch(e) {} } }
 }
 // A stalled/rejected read must never leave navigation spinning forever.
 function sphereRetryMarkup(screen){
