@@ -7448,6 +7448,37 @@ function notifChip(){
   return `<div class="card" style="border:1.5px solid var(--blue); cursor:pointer;" onclick="Notification.requestPermission().then(() => nav('chatList'))">🔔 <b>Turn on message notifications</b><p class="muted" style="font-size:12px; margin-top:2px;">Get a notification when someone messages you.</p></div>`;
 }
 
+// WhatsApp-style incoming chat pop. Audio is unlocked by the user's first interaction;
+// no settings toggle and no external audio asset required.
+let sphereChatAudio = null;
+function unlockSphereChatAudio(){
+  try {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    if(!Ctx) return;
+    if(!sphereChatAudio) sphereChatAudio = new Ctx();
+    if(sphereChatAudio.state === 'suspended') sphereChatAudio.resume().catch(()=>{});
+  } catch(e) {}
+}
+function playSphereIncomingSound(){
+  try {
+    unlockSphereChatAudio();
+    const ctx = sphereChatAudio;
+    if(!ctx || ctx.state !== 'running') return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator(), gain = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(880, now);
+    osc.frequency.exponentialRampToValueAtTime(660, now + 0.095);
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.12, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.start(now); osc.stop(now + 0.15);
+  } catch(e) {}
+}
+document.addEventListener('pointerdown', unlockSphereChatAudio, { once:true, passive:true });
+document.addEventListener('keydown', unlockSphereChatAudio, { once:true });
+
 // ---- live updates ----
 function listenForMessages(){
   if(msgChannel || !currentUser) return;
@@ -7465,6 +7496,7 @@ function listenForMessages(){
         return;
       }
       if(inThread){
+        if(!document.hidden) playSphereIncomingSound();
         if(m.created_at && (!THREAD_SINCE || m.created_at > THREAD_SINCE)) THREAD_SINCE = m.created_at;
         box.insertAdjacentHTML('beforeend', withDay(m, me));
         scrollChat();
