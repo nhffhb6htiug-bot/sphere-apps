@@ -3184,16 +3184,54 @@ function editChatContactName(userId, originalName){
   const me = getCurrentUser();
   if(!me || !userId || userId === me.id) return;
   const current = chatContactName({name:originalName}, userId);
-  const value = prompt('Set a personal name for this contact. Only you can see it:', current);
-  if(value === null) return;
-  const name = value.trim();
-  if(!name || name.length > 60){ alert('Please enter a name between 1 and 60 characters.'); return; }
-  try {
-    localStorage.setItem('sphere:contact-name:' + me.id + ':' + userId, name);
-    if(currentScreenName === 'chatInfo') nav('chatInfo');
-    else if(currentScreenName === 'chatThread') nav('chatThread');
-    else if(currentScreenName === 'chatList') nav('chatList');
-  } catch(e) { alert('Could not save this personal name on this device.'); }
+  // Use an in-page dialog instead of window.prompt: Android WebView shells may not
+  // provide a JavaScript prompt handler, which makes the pencil appear unresponsive.
+  const prior = document.getElementById('sphereContactRenameDialog');
+  if(prior) prior.remove();
+  const overlay = document.createElement('div');
+  overlay.id = 'sphereContactRenameDialog';
+  overlay.setAttribute('role','dialog');
+  overlay.setAttribute('aria-modal','true');
+  overlay.setAttribute('aria-label','Rename contact');
+  overlay.style.cssText = 'position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;padding:22px;background:rgba(20,15,35,.48);';
+  const panel = document.createElement('div');
+  panel.style.cssText = 'width:min(100%,380px);padding:22px;border-radius:22px;background:var(--card,#fff);color:var(--text,#20243a);box-shadow:0 18px 60px rgba(0,0,0,.24);';
+  const title = document.createElement('h2');
+  title.textContent = 'Rename contact';
+  title.style.cssText = 'margin:0 0 8px;font-size:21px;';
+  const note = document.createElement('p');
+  note.textContent = 'This personal name is visible only to you.';
+  note.style.cssText = 'margin:0 0 16px;font-size:13px;opacity:.75;';
+  const input = document.createElement('input');
+  input.type = 'text'; input.maxLength = 60; input.value = current;
+  input.autocomplete = 'off'; input.setAttribute('aria-label','Personal contact name');
+  input.style.cssText = 'box-sizing:border-box;width:100%;padding:13px 14px;border:1px solid var(--border,#ddd);border-radius:12px;background:transparent;color:inherit;font:inherit;font-size:16px;';
+  const actions = document.createElement('div');
+  actions.style.cssText = 'display:flex;justify-content:flex-end;gap:10px;margin-top:18px;';
+  const cancel = document.createElement('button');
+  cancel.type = 'button'; cancel.className = 'btn btn-outline'; cancel.textContent = 'Cancel';
+  const save = document.createElement('button');
+  save.type = 'button'; save.className = 'btn btn-primary'; save.textContent = 'Save';
+  const close = () => { overlay.remove(); };
+  cancel.addEventListener('click',close);
+  overlay.addEventListener('click',e=>{if(e.target===overlay)close();});
+  save.addEventListener('click',()=>{
+    const name = input.value.trim();
+    if(!name || name.length>60){ alert('Enter a name between 1 and 60 characters.'); input.focus(); return; }
+    try {
+      localStorage.setItem('sphere:contact-name:' + me.id + ':' + userId, name);
+      close();
+      if(currentScreenName === 'chatInfo') nav('chatInfo');
+      else if(currentScreenName === 'chatThread') nav('chatThread');
+      else if(currentScreenName === 'chatList') nav('chatList');
+    } catch(e) { alert('Could not save this personal name on this device.'); }
+  });
+  input.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();save.click();}if(e.key==='Escape')close();});
+  actions.append(cancel,save);
+  panel.append(title,note,input,actions);
+  overlay.appendChild(panel);
+  document.body.appendChild(overlay);
+  setTimeout(()=>{input.focus();input.select();},50);
 }
 let ADMIN_PIN = '';   // admin panel unlock (kept only in memory)
 // Public editor directory (no phone/email). Falls back to profiles if update 8 is not installed yet.
