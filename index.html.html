@@ -7339,27 +7339,52 @@ function rtPollSchedule(){
   if(need && !rtPollTimer) rtPollTimer = setInterval(() => { if(document.hidden || !currentUser) return; catchUpChat(); try { refreshBell(); } catch(e) {} }, 10000);
   if(!need && rtPollTimer){ clearInterval(rtPollTimer); rtPollTimer = null; }
 }
+let catchUpQueued = false;
 async function catchUpChat(){
   if(!currentUser) return;
   const box = document.getElementById('chatBox');
-  if(!box || currentScreenName !== 'chatThread' || !currentChatWith || !THREAD_SINCE || catchingUp){ refreshChatBadge(); return; }
+  if(!box || currentScreenName !== 'chatThread' || !currentChatWith || !THREAD_SINCE){ refreshChatBadge(); return; }
+  if(catchingUp){ catchUpQueued = true; return; }
   catchingUp = true;
+  const me = currentUser.id, otherId = currentChatWith, jobId = currentChatJob;
+  const threadBox = box;
+  let added = 0;
   try {
-    const me = currentUser.id;
-    let q = sb.from('sp_messages').select('*')
-      .or(`and(sender_id.eq.${me},receiver_id.eq.${currentChatWith}),and(sender_id.eq.${currentChatWith},receiver_id.eq.${me})`)
-      .gt('created_at', THREAD_SINCE);
-    if(currentChatJob) q = q.eq('job_id', currentChatJob);
-    const { data } = await q.order('created_at', { ascending: true }).limit(100);
-    let added = 0;
-    (data || []).forEach(m => {
-      if(m.created_at > THREAD_SINCE) THREAD_SINCE = m.created_at;
-      if(box.querySelector(`.chat-bubble[data-id="${m.id}"]`)) return;
-      if(box.querySelector('p.muted.center-text')) box.innerHTML = '';
-      box.insertAdjacentHTML('beforeend', withDay(m, me)); added++;
-    });
-    if(added){ scrollChat(); if(!document.hidden) markRead(currentChatWith); }
-  } catch(e) {} finally { catchingUp = false; refreshChatBadge(); }
+    // Drain in pages. Events arriving during a fetch request one more pass instead of
+    // being silently dropped by the previous single-flight guard.
+    do {
+      catchUpQueued = false;
+      if(!currentUser || currentUser.id !== me || currentScreenName !== 'chatThread' ||
+         currentChatWith !== otherId || currentChatJob !== jobId || document.getElementById('chatBox') !== threadBox) break;
+      let q = sb.from('sp_messages').select('*')
+        .or(`and(sender_id.eq.${me},receiver_id.eq.${otherId}),and(sender_id.eq.${otherId},receiver_id.eq.${me})`)
+        .gt('created_at', THREAD_SINCE);
+      if(jobId) q = q.eq('job_id', jobId);
+      const { data, error } = await q.order('created_at', { ascending: true }).limit(100);
+      if(error) throw error;
+      if(!data || !data.length) continue;
+      for(const m of data){
+        if(m.created_at && (!THREAD_SINCE || m.created_at > THREAD_SINCE)) THREAD_SINCE = m.created_at;
+        if(threadBox.querySelector(`.chat-bubble[data-id="${m.id}"]`)) continue;
+        if(threadBox.querySelector('p.muted.center-text')) threadBox.innerHTML = '';
+        threadBox.insertAdjacentHTML('beforeend', withDay(m, me)); added++;
+      }
+      if(data.length === 100) catchUpQueued = true; // fetch next page if more than one page arrived
+    } while(catchUpQueued);
+    if(added && currentScreenName === 'chatThread' && currentChatWith === otherId &&
+       document.getElementById('chatBox') === threadBox){
+      scrollChat();
+      if(!document.hidden) await markRead(otherId);
+    }
+  } catch(e) { console.warn('Chat catch-up failed:', e); }
+  finally {
+    catchingUp = false;
+    refreshChatBadge();
+    if(catchUpQueued && currentScreenName === 'chatThread' && currentChatWith === otherId) {
+      catchUpQueued = false;
+      setTimeout(catchUpChat, 0);
+    }
+  }
 }
 
 // ---- unread badge on the Chat tab ----
