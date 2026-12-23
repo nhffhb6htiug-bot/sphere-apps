@@ -7363,10 +7363,24 @@ async function catchUpChat(){
 }
 
 // ---- unread badge on the Chat tab ----
+let CHAT_BADGE_REFRESH_SEQ = 0;
 async function refreshChatBadge(){
   if(!currentUser) return;
-  const { count } = await sb.from('sp_messages').select('id', { count: 'exact', head: true })
-    .eq('receiver_id', currentUser.id).is('read_at', null);
+  const uid = currentUser.id, seq = ++CHAT_BADGE_REFRESH_SEQ;
+  let count = 0;
+  try {
+    const { data, error } = await sb.rpc('sp_chat_unread_counts');
+    if(!error && Array.isArray(data)){
+      count = data.reduce((sum, row) => sum + (Number(row.unread_count) || 0), 0);
+    } else {
+      const fallback = await sb.from('sp_messages').select('id', { count: 'exact', head: true })
+        .eq('receiver_id', uid).is('read_at', null);
+      if(fallback.error) throw fallback.error;
+      count = fallback.count || 0;
+    }
+  } catch(e) { console.warn('Chat unread badge refresh failed:', e); return; }
+  // Ignore stale responses that finish after a newer refresh or after account switching.
+  if(seq !== CHAT_BADGE_REFRESH_SEQ || !currentUser || currentUser.id !== uid) return;
   const b = document.getElementById('navChatBadge');
   if(b){ b.textContent = count > 99 ? '99+' : String(count || ''); b.style.display = count ? 'inline-block' : 'none'; }
 }
@@ -7435,11 +7449,15 @@ SCREENS.chatList = async () => {
   const { data: clears } = await sb.from('sp_chat_clears').select('other_id, cleared_at').eq('user_id', user.id);
   const clearedAt = {}; (clears || []).forEach(c => { clearedAt[c.other_id] = c.cleared_at; });
   const latest = {}, unread = {};
+  const { data: unreadRows, error: unreadError } = await sb.rpc('sp_chat_unread_counts');
+  if(!unreadError && Array.isArray(unreadRows)){
+    unreadRows.forEach(row => { unread[row.other_id] = Number(row.unread_count) || 0; });
+  }
   (data || []).forEach(m => {
     const other = m.sender_id === user.id ? m.receiver_id : m.sender_id;
     if(clearedAt[other] && m.created_at <= clearedAt[other]) return;
     if(!latest[other]) latest[other] = m;
-    if(m.receiver_id === user.id && !m.read_at) unread[other] = (unread[other] || 0) + 1;
+    if(unreadError && m.receiver_id === user.id && !m.read_at) unread[other] = (unread[other] || 0) + 1;
   });
   markDelivered();
   const others = Object.keys(latest);
