@@ -7258,6 +7258,21 @@ function scrollChat(force=false){
     if(force || distance<420) window.scrollTo({top:document.documentElement.scrollHeight,behavior:force?'auto':'smooth'});
   },35);
 }
+// On opening a conversation, land at the oldest unread incoming message so the user
+// can read forward naturally. If there are no unread messages, show the newest message.
+function scrollChatToUnread(messageId){
+  const place = () => {
+    if(currentScreenName !== 'chatThread' || !currentChatWith) return;
+    const box = document.getElementById('chatBox');
+    const target = messageId && box
+      ? box.querySelector('.chat-bubble[data-id="'+CSS.escape(String(messageId))+'"]')
+      : null;
+    if(target) target.scrollIntoView({behavior:'auto', block:'center'});
+    else scrollChat(true);
+  };
+  requestAnimationFrame(() => requestAnimationFrame(place));
+  setTimeout(place, 180);
+}
 
 function sphereToggleChatSearch(){
   const pane=document.getElementById('sphere-chat-search');
@@ -7465,16 +7480,19 @@ SCREENS.chatThread = async () => {
   if(error) console.error(error);
   listenForMessages();
   sphereRestoreOutbox();
-  markRead(currentChatWith);
+  // Query is oldest → newest, so the first unread incoming message is the
+  // correct place to resume. Keep it before markRead updates the unread rows.
+  const firstUnread = (data || []).find(m => m.receiver_id === user.id && !m.read_at);
   lastChatDay = '';
   THREAD_SINCE = (data && data.length) ? data[data.length - 1].created_at : new Date(Date.now() - 60000).toISOString();
   const body = (data || []).map(m => withDay(m, user.id)).join('');
-  // The chat markup is returned below and inserted by navInner after this async
-  // screen builder resolves. Scroll only after the new chat DOM has been painted.
-  // Force the initial position to the newest message; normal incoming-message
-  // handling still respects the reader's current scroll position.
+  // Wait until navInner paints the chat DOM, then jump to the unread boundary.
+  // A second layout pass handles slower Android phones and late font/layout work.
   setTimeout(() => {
-    if(currentScreenName === 'chatThread' && currentChatWith === other?.id) scrollChat(true);
+    if(currentScreenName === 'chatThread' && currentChatWith === other?.id) {
+      scrollChatToUnread(firstUnread?.id || null);
+      markRead(currentChatWith);
+    }
   }, 120);
   if(other) setTimeout(() => startChatPresence(other.id), 0);
   return `
