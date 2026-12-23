@@ -5473,7 +5473,7 @@ async function nav(screen, data){
   NAV_PENDING = k;
   const early = setTimeout(() => { if(NAV_PENDING !== k) return; const ck = swrKey(screen, data); if(!(ck && screenCacheHas(ck)) && !(screen === 'admin' && currentScreenName === 'admin' && !(data && data.tab === 'classic'))) showLoadOverlay(); }, 180);
   try { return await navInner(screen, data); }
-  finally { clearTimeout(early); if(NAV_PENDING === k){ NAV_PENDING = null; hideLoadOverlay(); sphereSyncNavLens(); } }
+  finally { clearTimeout(early); if(NAV_PENDING === k){ NAV_PENDING = null; hideLoadOverlay(); sphereSyncNavLens(); try { rtPollSchedule(); } catch(e) {} } }
 }
 // A stalled/rejected read must never leave navigation spinning forever.
 function sphereRetryMarkup(screen){
@@ -7334,39 +7334,96 @@ function rtStatus(kind){
     rtPollSchedule();
   };
 }
+let rtPollEveryMs = 0, rtPollTicks = 0;
 function rtPollSchedule(){
   const need = !!currentUser && (!RT_OK.msg || !RT_OK.notif);
-  if(need && !rtPollTimer) rtPollTimer = setInterval(() => { if(document.hidden || !currentUser) return; catchUpChat(); try { refreshBell(); } catch(e) {} }, 10000);
-  if(!need && rtPollTimer){ clearInterval(rtPollTimer); rtPollTimer = null; }
+  // When message Realtime is unavailable, keep the currently open conversation fresh
+  // every 2 seconds. Outside a thread, use a lighter 10-second recovery check.
+  const inActiveThread = !!document.getElementById('chatBox') && currentScreenName === 'chatThread' && !!currentChatWith;
+  const everyMs = need ? ((!RT_OK.msg && inActiveThread) ? 2000 : 10000) : 0;
+  if(everyMs && (!rtPollTimer || rtPollEveryMs !== everyMs)){
+    if(rtPollTimer) clearInterval(rtPollTimer);
+    rtPollEveryMs = everyMs; rtPollTicks = 0;
+    rtPollTimer = setInterval(() => {
+      if(document.hidden || !currentUser) return;
+      if(currentScreenName === 'chatThread' && document.getElementById('chatBox')) catchUpChat();
+      rtPollTicks++;
+      if(rtPollTicks >= Math.max(1, Math.round(10000 / everyMs))){
+        rtPollTicks = 0;
+        try { refreshBell(); } catch(e) {}
+        if(currentScreenName !== 'chatThread') catchUpChat();
+      }
+    }, everyMs);
+  }
+  if(!everyMs && rtPollTimer){ clearInterval(rtPollTimer); rtPollTimer = null; rtPollEveryMs = 0; rtPollTicks = 0; }
 }
+let catchUpQueued = false;
 async function catchUpChat(){
   if(!currentUser) return;
   const box = document.getElementById('chatBox');
-  if(!box || currentScreenName !== 'chatThread' || !currentChatWith || !THREAD_SINCE || catchingUp){ refreshChatBadge(); return; }
+  if(!box || currentScreenName !== 'chatThread' || !currentChatWith || !THREAD_SINCE){ refreshChatBadge(); return; }
+  if(catchingUp){ catchUpQueued = true; return; }
   catchingUp = true;
+  const me = currentUser.id, otherId = currentChatWith, jobId = currentChatJob;
+  const threadBox = box;
+  let added = 0;
   try {
-    const me = currentUser.id;
-    let q = sb.from('sp_messages').select('*')
-      .or(`and(sender_id.eq.${me},receiver_id.eq.${currentChatWith}),and(sender_id.eq.${currentChatWith},receiver_id.eq.${me})`)
-      .gt('created_at', THREAD_SINCE);
-    if(currentChatJob) q = q.eq('job_id', currentChatJob);
-    const { data } = await q.order('created_at', { ascending: true }).limit(100);
-    let added = 0;
-    (data || []).forEach(m => {
-      if(m.created_at > THREAD_SINCE) THREAD_SINCE = m.created_at;
-      if(box.querySelector(`.chat-bubble[data-id="${m.id}"]`)) return;
-      if(box.querySelector('p.muted.center-text')) box.innerHTML = '';
-      box.insertAdjacentHTML('beforeend', withDay(m, me)); added++;
-    });
-    if(added){ scrollChat(); if(!document.hidden) markRead(currentChatWith); }
-  } catch(e) {} finally { catchingUp = false; refreshChatBadge(); }
+    // Drain in pages. Events arriving during a fetch request one more pass instead of
+    // being silently dropped by the previous single-flight guard.
+    do {
+      catchUpQueued = false;
+      if(!currentUser || currentUser.id !== me || currentScreenName !== 'chatThread' ||
+         currentChatWith !== otherId || currentChatJob !== jobId || document.getElementById('chatBox') !== threadBox) break;
+      let q = sb.from('sp_messages').select('*')
+        .or(`and(sender_id.eq.${me},receiver_id.eq.${otherId}),and(sender_id.eq.${otherId},receiver_id.eq.${me})`)
+        .gt('created_at', THREAD_SINCE);
+      if(jobId) q = q.eq('job_id', jobId);
+      const { data, error } = await q.order('created_at', { ascending: true }).limit(100);
+      if(error) throw error;
+      if(!data || !data.length) continue;
+      for(const m of data){
+        if(m.created_at && (!THREAD_SINCE || m.created_at > THREAD_SINCE)) THREAD_SINCE = m.created_at;
+        if(threadBox.querySelector(`.chat-bubble[data-id="${m.id}"]`)) continue;
+        if(threadBox.querySelector('p.muted.center-text')) threadBox.innerHTML = '';
+        threadBox.insertAdjacentHTML('beforeend', withDay(m, me)); added++;
+      }
+      if(data.length === 100) catchUpQueued = true; // fetch next page if more than one page arrived
+    } while(catchUpQueued);
+    if(added && currentScreenName === 'chatThread' && currentChatWith === otherId &&
+       document.getElementById('chatBox') === threadBox){
+      scrollChat();
+      if(!document.hidden) await markRead(otherId);
+    }
+  } catch(e) { console.warn('Chat catch-up failed:', e); }
+  finally {
+    catchingUp = false;
+    refreshChatBadge();
+    if(catchUpQueued && currentScreenName === 'chatThread' && currentChatWith === otherId) {
+      catchUpQueued = false;
+      setTimeout(catchUpChat, 0);
+    }
+  }
 }
 
 // ---- unread badge on the Chat tab ----
+let CHAT_BADGE_REFRESH_SEQ = 0;
 async function refreshChatBadge(){
   if(!currentUser) return;
-  const { count } = await sb.from('sp_messages').select('id', { count: 'exact', head: true })
-    .eq('receiver_id', currentUser.id).is('read_at', null);
+  const uid = currentUser.id, seq = ++CHAT_BADGE_REFRESH_SEQ;
+  let count = 0;
+  try {
+    const { data, error } = await sb.rpc('sp_chat_unread_counts');
+    if(!error && Array.isArray(data)){
+      count = data.reduce((sum, row) => sum + (Number(row.unread_count) || 0), 0);
+    } else {
+      const fallback = await sb.from('sp_messages').select('id', { count: 'exact', head: true })
+        .eq('receiver_id', uid).is('read_at', null);
+      if(fallback.error) throw fallback.error;
+      count = fallback.count || 0;
+    }
+  } catch(e) { console.warn('Chat unread badge refresh failed:', e); return; }
+  // Ignore stale responses that finish after a newer refresh or after account switching.
+  if(seq !== CHAT_BADGE_REFRESH_SEQ || !currentUser || currentUser.id !== uid) return;
   const b = document.getElementById('navChatBadge');
   if(b){ b.textContent = count > 99 ? '99+' : String(count || ''); b.style.display = count ? 'inline-block' : 'none'; }
 }
@@ -7400,7 +7457,13 @@ function listenForMessages(){
       const m = payload.new;
       const box = document.getElementById('chatBox');
       const inThread = !!box && currentScreenName === 'chatThread' && m.sender_id === currentChatWith && (!currentChatJob || m.job_id === currentChatJob);
-      if(inThread && box.querySelector(`.chat-bubble[data-id="${m.id}"]`)) return;   // already shown (catch-up got it first)
+      if(inThread && box.querySelector(`.chat-bubble[data-id="${m.id}"]`)){
+        // Catch-up may have rendered this row just before the Realtime event arrived.
+        // Still acknowledge it as read; otherwise a duplicate event can leave the badge stale.
+        if(!document.hidden) markRead(m.sender_id);
+        refreshChatBadge();
+        return;
+      }
       if(inThread){
         if(m.created_at && (!THREAD_SINCE || m.created_at > THREAD_SINCE)) THREAD_SINCE = m.created_at;
         box.insertAdjacentHTML('beforeend', withDay(m, me));
@@ -7435,11 +7498,15 @@ SCREENS.chatList = async () => {
   const { data: clears } = await sb.from('sp_chat_clears').select('other_id, cleared_at').eq('user_id', user.id);
   const clearedAt = {}; (clears || []).forEach(c => { clearedAt[c.other_id] = c.cleared_at; });
   const latest = {}, unread = {};
+  const { data: unreadRows, error: unreadError } = await sb.rpc('sp_chat_unread_counts');
+  if(!unreadError && Array.isArray(unreadRows)){
+    unreadRows.forEach(row => { unread[row.other_id] = Number(row.unread_count) || 0; });
+  }
   (data || []).forEach(m => {
     const other = m.sender_id === user.id ? m.receiver_id : m.sender_id;
     if(clearedAt[other] && m.created_at <= clearedAt[other]) return;
     if(!latest[other]) latest[other] = m;
-    if(m.receiver_id === user.id && !m.read_at) unread[other] = (unread[other] || 0) + 1;
+    if(unreadError && m.receiver_id === user.id && !m.read_at) unread[other] = (unread[other] || 0) + 1;
   });
   markDelivered();
   const others = Object.keys(latest);
