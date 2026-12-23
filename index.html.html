@@ -7334,10 +7334,28 @@ function rtStatus(kind){
     rtPollSchedule();
   };
 }
+let rtPollEveryMs = 0, rtPollTicks = 0;
 function rtPollSchedule(){
   const need = !!currentUser && (!RT_OK.msg || !RT_OK.notif);
-  if(need && !rtPollTimer) rtPollTimer = setInterval(() => { if(document.hidden || !currentUser) return; catchUpChat(); try { refreshBell(); } catch(e) {} }, 10000);
-  if(!need && rtPollTimer){ clearInterval(rtPollTimer); rtPollTimer = null; }
+  // When message Realtime is unavailable, keep the currently open conversation fresh
+  // every 2 seconds. Outside a thread, use a lighter 10-second recovery check.
+  const inActiveThread = !!document.getElementById('chatBox') && currentScreenName === 'chatThread' && !!currentChatWith;
+  const everyMs = need ? ((!RT_OK.msg && inActiveThread) ? 2000 : 10000) : 0;
+  if(everyMs && (!rtPollTimer || rtPollEveryMs !== everyMs)){
+    if(rtPollTimer) clearInterval(rtPollTimer);
+    rtPollEveryMs = everyMs; rtPollTicks = 0;
+    rtPollTimer = setInterval(() => {
+      if(document.hidden || !currentUser) return;
+      if(currentScreenName === 'chatThread' && document.getElementById('chatBox')) catchUpChat();
+      rtPollTicks++;
+      if(rtPollTicks >= Math.max(1, Math.round(10000 / everyMs))){
+        rtPollTicks = 0;
+        try { refreshBell(); } catch(e) {}
+        if(currentScreenName !== 'chatThread') catchUpChat();
+      }
+    }, everyMs);
+  }
+  if(!everyMs && rtPollTimer){ clearInterval(rtPollTimer); rtPollTimer = null; rtPollEveryMs = 0; rtPollTicks = 0; }
 }
 let catchUpQueued = false;
 async function catchUpChat(){
