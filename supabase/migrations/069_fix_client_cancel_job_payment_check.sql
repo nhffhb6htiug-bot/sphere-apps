@@ -1,5 +1,5 @@
--- Sphere: fix client project cancellation against the current payment schema.
--- Payment truth lives in sp_payments; sp_jobs has payment_status, not razorpay_payment_id.
+-- Sphere: fix client cancellation against the live job/payment schema.
+-- The supported terminal job status is 'closed' (not 'cancelled'); payment truth lives in sp_payments.
 create or replace function public.sp_client_cancel_job(p_job uuid)
 returns jsonb language plpgsql security definer set search_path = public as $$
 declare
@@ -14,7 +14,9 @@ begin
     into j from public.sp_jobs where id = p_job for update;
   if not found then raise exception 'Project not found.'; end if;
   if j.client_id is distinct from me then raise exception 'This is not your project.'; end if;
-  if j.status = 'cancelled' then return jsonb_build_object('ok', true, 'already', true); end if;
+  if j.status = 'closed' and coalesce(j.payment_status, '') = 'cancelled' then
+    return jsonb_build_object('ok', true, 'already', true);
+  end if;
   if j.status not in ('open', 'negotiating', 'payment-pending') then
     raise exception 'This project can no longer be cancelled — the work has started. If something is wrong, open a dispute from the project.';
   end if;
@@ -25,7 +27,10 @@ begin
     raise exception 'This project has a payment and can no longer be cancelled. If something is wrong, open a dispute from the project.';
   end if;
 
-  update public.sp_jobs set status = 'cancelled' where id = p_job;
+  update public.sp_jobs
+     set status = 'closed', payment_status = 'cancelled'
+   where id = p_job;
+
   insert into public.sp_notifications (user_id, title, body, category, job_id)
   select distinct x.editor_id, 'Project cancelled',
          'The client cancelled "' || coalesce(nullif(j.title, ''), j.category, 'a project') || '".',
