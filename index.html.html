@@ -4361,15 +4361,16 @@ function insertEmoji(em){
   const a = i.selectionStart == null ? i.value.length : i.selectionStart, b = i.selectionEnd == null ? a : i.selectionEnd;
   i.setRangeText(em, a, b, 'end'); i.focus(); chatTyping();
 }
-// photo / video: multi-select preview → sequential uploads → retry safely
+// photo / video: show every selected item in a scrollable preview, then upload sequentially
 function pickChatMedia(input){
-  const files = Array.from(input.files || []); input.value = '';
+  const files = Array.from(input.files || []);
+  input.value = '';
   if(!files.length) return;
   const valid = [];
   for(const f of files){
     const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : null;
     if(!kind){ alert(f.name + ': choose photos or videos only.'); continue; }
-    if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert(f.name + ': file is bigger than ${CHAT_MAX_MB} MB.'); continue; }
+    if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert(f.name + ': file is bigger than ' + CHAT_MAX_MB + ' MB.'); continue; }
     valid.push({ f, kind, url: URL.createObjectURL(f), path: null, sent: false });
   }
   if(!valid.length) return;
@@ -4380,25 +4381,56 @@ function pickChatMedia(input){
   }
   closeMediaPreview();
   const cap = (document.getElementById('chatInput') || {}).value || '';
-  PENDING_MEDIA = { items: valid, busy: false };
-  const first = valid[0];
-  const previews = valid.slice(0,8).map(x => x.kind === 'image'
-    ? '<img src="' + x.url + '" alt="Selected photo">'
-    : '<video src="' + x.url + '" muted playsinline></video>').join('');
-  const more = valid.length > 8 ? '<span class="mp-more">+' + (valid.length-8) + ' more</span>' : '';
-  const el = document.createElement('div'); el.id = 'mediaPreview'; el.className = 'media-preview';
-  el.setAttribute('role','dialog'); el.setAttribute('aria-label','Send ' + valid.length + ' photos or videos');
-  el.innerHTML = '<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>' + valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total</span></div>' +
-    '<div class="mp-body" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:center;overflow:auto;padding:10px;">' + previews + more + '</div>' +
+  PENDING_MEDIA = { items: valid, busy: false, captionSent: false };
+
+  const el = document.createElement('div');
+  el.id = 'mediaPreview';
+  el.className = 'media-preview';
+  el.setAttribute('role','dialog');
+  el.setAttribute('aria-label','Send ' + valid.length + ' photos or videos');
+  el.innerHTML =
+    '<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>' +
+    valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total</span></div>' +
+    '<div id="mpGrid" class="mp-body" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));grid-auto-rows:116px;gap:7px;align-content:start;justify-content:stretch;overflow-y:auto;overflow-x:hidden;flex:1;min-height:0;padding:10px;box-sizing:border-box;"></div>' +
     '<div class="mp-err" id="mpErr" hidden></div><div class="mp-prog" id="mpProg" hidden><i></i></div>' +
     '<div class="mp-bar"><input id="mpCaption" placeholder="Add a caption…" maxlength="2000" value="' + esc(cap) + '"><button id="mpSend" aria-label="Send all ' + valid.length + ' files" onclick="sendPendingMedia()">➤</button></div>';
-  const top = el.querySelector('.mp-top span');
-  if(top) top.textContent = valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total';
-  el.querySelectorAll('.mp-body img,.mp-body video').forEach(node => { node.style.width='100%'; node.style.height='100px'; node.style.objectFit='contain'; node.style.borderRadius='10px'; });
+
+  const grid = el.querySelector('#mpGrid');
+  valid.forEach((item,index) => {
+    const tile = document.createElement('div');
+    tile.style.cssText = 'position:relative;min-width:0;min-height:0;overflow:hidden;border-radius:10px;background:#273449;display:flex;align-items:center;justify-content:center;';
+    tile.setAttribute('aria-label',(item.kind === 'image' ? 'Photo ' : 'Video ') + (index+1));
+    const media = document.createElement(item.kind === 'image' ? 'img' : 'video');
+    media.src = item.url;
+    media.alt = item.kind === 'image' ? 'Selected photo ' + (index+1) : 'Selected video ' + (index+1);
+    media.style.cssText = 'display:block;width:100%;height:100%;object-fit:cover;background:#273449;';
+    if(item.kind === 'video'){
+      media.muted = true;
+      media.playsInline = true;
+      media.preload = 'metadata';
+    } else {
+      media.loading = 'eager';
+      media.decoding = 'async';
+    }
+    media.addEventListener('error',()=>{
+      media.remove();
+      const failed = document.createElement('span');
+      failed.textContent = 'Preview unavailable';
+      failed.style.cssText = 'color:#fff;font-size:12px;text-align:center;padding:8px;';
+      tile.appendChild(failed);
+    },{once:true});
+    tile.appendChild(media);
+    const badge = document.createElement('span');
+    badge.textContent = item.kind === 'video' ? '▶ ' + (index+1) : String(index+1);
+    badge.style.cssText = 'position:absolute;left:5px;top:5px;background:rgba(0,0,0,.65);color:#fff;border-radius:12px;padding:2px 7px;font-size:11px;';
+    tile.appendChild(badge);
+    grid.appendChild(tile);
+  });
   document.body.appendChild(el);
 }
 function closeMediaPreview(){
-  const el = document.getElementById('mediaPreview'); if(el) el.remove();
+  const el = document.getElementById('mediaPreview');
+  if(el) el.remove();
   if(PENDING_MEDIA){
     (PENDING_MEDIA.items || []).forEach(x => { try { URL.revokeObjectURL(x.url); } catch(e) {} });
     PENDING_MEDIA = null;
@@ -4408,7 +4440,9 @@ async function sendPendingMedia(){
   const p = PENDING_MEDIA; if(!p || p.busy) return;
   p.busy = true;
   const btn = document.getElementById('mpSend'), prog = document.getElementById('mpProg'), err = document.getElementById('mpErr');
-  if(btn) btn.disabled = true; if(err) err.hidden = true; if(prog){ prog.hidden = false; prog.firstElementChild.style.width = '0%'; }
+  if(btn) btn.disabled = true;
+  if(err) err.hidden = true;
+  if(prog){ prog.hidden = false; prog.firstElementChild.style.width = '0%'; }
   const items = p.items || [];
   const total = items.length;
   let done = items.filter(x => x.sent).length;
@@ -4429,12 +4463,16 @@ async function sendPendingMedia(){
       }
       const ok = await insertMessage({text:p.captionSent ? '' : caption,media_path:item.path,media_type:item.kind,media_name:item.f.name.slice(0,80)});
       if(!ok) throw new Error('Could not send ' + item.f.name);
-      p.captionSent = true; item.sent = true; done++;
+      p.captionSent = true;
+      item.sent = true;
+      done++;
       if(prog) prog.firstElementChild.style.width = Math.round(done/total*100) + '%';
       if(btn) btn.textContent = done + '/' + total;
     }
-    const ci = document.getElementById('chatInput'); if(ci && caption && ci.value.trim()===caption) ci.value='';
-    clearReply(); closeMediaPreview();
+    const ci = document.getElementById('chatInput');
+    if(ci && caption && ci.value.trim()===caption) ci.value='';
+    clearReply();
+    closeMediaPreview();
   } catch(e){
     p.busy = false;
     if(btn){ btn.disabled=false; btn.textContent='↻'; btn.setAttribute('aria-label','Retry remaining files'); }
