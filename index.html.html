@@ -4388,7 +4388,7 @@ function pickChatMedia(input){
   const more = valid.length > 8 ? '<span class="mp-more">+' + (valid.length-8) + ' more</span>' : '';
   const el = document.createElement('div'); el.id = 'mediaPreview'; el.className = 'media-preview';
   el.setAttribute('role','dialog'); el.setAttribute('aria-label','Send ' + valid.length + ' photos or videos');
-  el.innerHTML = '<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>' + valid.length + ' selected · ' + valid.reduce((n,x)=>n+x.f.size,0)/1048576 .toFixed + '</span></div>' +
+  el.innerHTML = '<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>' + valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total</span></div>' +
     '<div class="mp-body" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:center;overflow:auto;padding:10px;">' + previews + more + '</div>' +
     '<div class="mp-err" id="mpErr" hidden></div><div class="mp-prog" id="mpProg" hidden><i></i></div>' +
     '<div class="mp-bar"><input id="mpCaption" placeholder="Add a caption…" maxlength="2000" value="' + esc(cap) + '"><button id="mpSend" aria-label="Send all ' + valid.length + ' files" onclick="sendPendingMedia()">➤</button></div>';
@@ -4427,9 +4427,9 @@ async function sendPendingMedia(){
         },CHAT_BUCKET);
         item.path = path;
       }
-      const ok = await insertMessage({text:caption,media_path:item.path,media_type:item.kind,media_name:item.f.name.slice(0,80)});
+      const ok = await insertMessage({text:p.captionSent ? '' : caption,media_path:item.path,media_type:item.kind,media_name:item.f.name.slice(0,80)});
       if(!ok) throw new Error('Could not send ' + item.f.name);
-      item.sent = true; done++;
+      p.captionSent = true; item.sent = true; done++;
       if(prog) prog.firstElementChild.style.width = Math.round(done/total*100) + '%';
       if(btn) btn.textContent = done + '/' + total;
     }
