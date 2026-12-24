@@ -4368,10 +4368,17 @@ function pickChatMedia(input){
   if(!files.length) return;
   const valid = [];
   for(const f of files){
-    const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : null;
-    if(!kind){ alert(f.name + ': choose photos or videos only.'); continue; }
-    if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert(f.name + ': file is bigger than ' + CHAT_MAX_MB + ' MB.'); continue; }
-    valid.push({ f, kind, url: URL.createObjectURL(f), path: null, sent: false });
+    // Some Android gallery/document providers return an empty or generic MIME type.
+    // Fall back to the filename extension instead of silently dropping those photos.
+    const ext = ((f.name || '').split('.').pop() || '').toLowerCase();
+    const imageExt = /^(jpe?g|png|gif|webp|heic|heif|bmp|avif)$/i.test(ext);
+    const videoExt = /^(mp4|mov|m4v|webm|3gp|mkv)$/i.test(ext);
+    const kind = f.type && f.type.startsWith('image/') ? 'image'
+      : f.type && f.type.startsWith('video/') ? 'video'
+      : imageExt ? 'image' : videoExt ? 'video' : null;
+    if(!kind){ alert((f.name || 'Selected file') + ': file type could not be identified. Please choose a photo or video.'); continue; }
+    if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert((f.name || 'Selected file') + ': file is bigger than ' + CHAT_MAX_MB + ' MB.'); continue; }
+    valid.push({ f, kind, url: URL.createObjectURL(f), path: null, sent: false, previewFallbackTried: false });
   }
   if(!valid.length) return;
   if(valid.length > 20){
@@ -4413,12 +4420,28 @@ function pickChatMedia(input){
       media.decoding = 'async';
     }
     media.addEventListener('error',()=>{
+      // Android content providers can expose a Blob URL that Chrome fails to decode.
+      // Retry the thumbnail from the actual File bytes before showing an error tile.
+      if(item.kind === 'image' && !item.previewFallbackTried){
+        item.previewFallbackTried = true;
+        const reader = new FileReader();
+        reader.onload = () => {
+          media.src = String(reader.result || '');
+          media.addEventListener('error', showPreviewFailure, {once:true});
+        };
+        reader.onerror = showPreviewFailure;
+        reader.readAsDataURL(item.f);
+        return;
+      }
+      showPreviewFailure();
+    },{once:true});
+    function showPreviewFailure(){
       media.remove();
       const failed = document.createElement('span');
       failed.textContent = 'Preview unavailable';
       failed.style.cssText = 'color:#fff;font-size:12px;text-align:center;padding:8px;';
       tile.appendChild(failed);
-    },{once:true});
+    }
     tile.appendChild(media);
     const badge = document.createElement('span');
     badge.textContent = item.kind === 'video' ? '▶ ' + (index+1) : String(index+1);
