@@ -30,6 +30,7 @@ import android.webkit.WebViewClient
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import com.syahifilms.sphere.data.GoogleAuth
@@ -265,6 +266,15 @@ class MainActivity : ComponentActivity() {
     }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pickingDocuments = false
+
+    // Use Android's native Photo Picker for multi-select chat media. This is the
+    // same system picker UI used by modern apps and avoids the legacy Samsung
+    // DocumentsUI gallery grid that can display blank thumbnail tiles.
+    private val multiPhotoPicker = registerForActivityResult(
+        ActivityResultContracts.PickMultipleVisualMedia(20)
+    ) { uris ->
+        finishFilePicker(uris.takeIf { it.isNotEmpty() }?.toTypedArray())
+    }
     private var captureFile: File? = null
     private var captureUri: Uri? = null
 
@@ -378,6 +388,21 @@ class MainActivity : ComponentActivity() {
         val types = acceptedTypes(params)
         val photo = types.any { it == "image/*" || it == "image/jpeg" }
         val video = types.any { it == "video/*" || it == "video/mp4" }
+
+        // The chat gallery input requests multiple images/videos. Hand that
+        // request to Android Photo Picker (with a hard cap matching Sphere's
+        // web-side 20-file limit) rather than ACTION_OPEN_DOCUMENT.
+        if (photo && video && params?.mode == WebChromeClient.FileChooserParams.MODE_OPEN_MULTIPLE) {
+            try {
+                multiPhotoPicker.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageAndVideo)
+                )
+            } catch (_: Exception) {
+                browseFiles(params, documents)
+            }
+            return
+        }
+
         if (documents == null || (!photo && !video)) {
             browseFiles(params, documents)
             return
