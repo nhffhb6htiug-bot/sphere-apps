@@ -7718,13 +7718,17 @@ SCREENS.chatThread = async () => {
   </div>
   <div class="screen" id="chatBox" style="padding-top:calc(104px + env(safe-area-inset-top, 0px)); padding-bottom:84px;">${body || '<p class="muted center-text" style="margin-top:20px;">Say hi 👋</p>'}</div>
   ${st.iBlocked ? `<div class="blocked-bar" onclick="setBlocked('${currentChatWith}', false)">You blocked this contact. <b style="color:var(--blue);">Tap to unblock.</b></div>` : `
-  <input type="file" id="chatFile" accept="image/*,video/*" multiple style="display:none;" onchange="pickChatMedia(this)">
+  <!-- Keep photo and video pickers separate: Android/Chrome can route image-only
+       multi-select to its native Photo Picker instead of the mixed DocumentsUI chooser. -->
+  <input type="file" id="chatFile" accept="image/*" multiple style="display:none;" onchange="pickChatMedia(this)">
+  <input type="file" id="chatVideo" accept="video/*" multiple style="display:none;" onchange="pickChatMedia(this)">
   <input type="file" id="chatCam" accept="image/*" capture="environment" style="display:none;" onchange="pickChatMedia(this)">
   <div id="replyBar" class="reply-bar" hidden></div>
   <div id="emojiPanel" class="emoji-panel" hidden></div>
   <div id="attachSheet" class="attach-sheet" hidden>
     <button onpointerdown="event.preventDefault()" onclick="closeComposerPanels(); document.getElementById('chatCam').click()">📷<span>Camera</span></button>
-    <button onpointerdown="event.preventDefault()" onclick="closeComposerPanels(); document.getElementById('chatFile').click()">🖼️<span>Gallery</span></button>
+    <button onpointerdown="event.preventDefault()" onclick="closeComposerPanels(); document.getElementById('chatFile').click()">🖼️<span>Photos</span></button>
+    <button onpointerdown="event.preventDefault()" onclick="closeComposerPanels(); document.getElementById('chatVideo').click()">🎬<span>Videos</span></button>
   </div>
   <div class="chat-input-bar">
     <button class="chat-tool" aria-label="Attach a photo or video" title="Photo or video" onpointerdown="event.preventDefault()" onclick="togglePanel('attachSheet', event)">📎</button>
