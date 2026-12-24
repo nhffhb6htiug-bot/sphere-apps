@@ -1,7 +1,7 @@
-// Sphere PWA service worker v20 — reliable pastel startup splash across iOS, PC and Android.
+// Sphere PWA service worker v21 — launches Sphere Runner when the app is opened offline.
 // Only static public assets may enter Cache Storage. In particular, Supabase
 // responses and account data are never cached, even if proxied by this origin.
-const CACHE = 'sphere-pastel-startup-v20';
+const CACHE = 'sphere-pastel-startup-v21';
 const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html',
   '/vendor/supabase-2.117.2.js', '/sphere-dark-theme.css', '/sphere-desktop.css'];
 const STATIC_INFLIGHT = new Map();
@@ -27,8 +27,8 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || PRIVATE_PREFIX.test(url.pathname)) return;
 
-  // Navigations: fresh-first, cached offline shell fallback.
-  // Only "/" is cached: never cache account-specific or OTP query parameters.
+  // Navigations: fresh-first. If the app shell cannot load because the device is offline,
+  // launch the precached Sphere Runner instead. Never cache account-specific query parameters.
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req).then((res) => {
@@ -37,8 +37,10 @@ self.addEventListener('fetch', (event) => {
           event.waitUntil(caches.open(CACHE).then((c) => c.put(cachePath, res.clone())).catch(() => {}));
         }
         return res;
-      }).catch(() => caches.match(url.pathname === '/offline-game.html' ? '/offline-game.html' : '/')
-        .then((r) => r || Response.error()))
+      }).catch(() => {
+        const fallback = url.pathname === '/offline-game.html' ? '/offline-game.html' : '/offline-game.html';
+        return caches.match(fallback).then((game) => game || caches.match('/').then((shell) => shell || Response.error()));
+      })
     );
     return;
   }
