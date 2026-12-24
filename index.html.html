@@ -5,6 +5,17 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'unsafe-inline' https://checkout.razorpay.com https://*.razorpay.com https://accounts.google.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://accounts.google.com; img-src 'self' data: blob: https:; media-src 'self' blob: https:; font-src 'self' data:; connect-src 'self' https://sphere-api.niteshkumarmatho37.workers.dev wss://sphere-api.niteshkumarmatho37.workers.dev https://*.supabase.co wss://*.supabase.co https://*.razorpay.com https://accounts.google.com; frame-src https://*.razorpay.com https://accounts.google.com https://www.youtube-nocookie.com https://drive.google.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, interactive-widget=resizes-content">
+<script>/* Sphere Runner: switch to the cached arcade immediately when connectivity is lost. */
+(function(){
+  function launchRunner(){
+    if(!navigator.onLine && location.pathname !== '/offline-game.html'){
+      location.replace('/offline-game.html');
+    }
+  }
+  window.addEventListener('offline', launchRunner);
+  if(!navigator.onLine) launchRunner();
+})();
+</script>
 <title>Sphere</title>
 <script>/* v2.22.31: iPhone gets the iPhone look, Android gets the Android look */
 (function(){ var u = navigator.userAgent || '', ios = /iphone|ipad|ipod/i.test(u) || (/Macintosh/.test(u) && navigator.maxTouchPoints > 1), and = /android/i.test(u);
