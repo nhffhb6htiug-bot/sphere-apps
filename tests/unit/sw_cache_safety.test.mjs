@@ -127,13 +127,16 @@ test('a failed offline image request leaves no stuck in-flight entry', async () 
   assert.equal(sw.calls().length, 2, 'the recovered request retries after the prior failure');
 });
 
-test('offline navigation uses cached HTML shell; no private query is stored as cache key', async () => {
+test('opening Sphere offline launches the cached Sphere Runner; private query is never cached', async () => {
   const sw = createWorker();
+  await sw.install();
   assert.equal((await sw.dispatch('/?source=app', 'navigate')).handled, true);
   sw.offline(true);
   assert.equal((await sw.dispatch('/?chat=00000000-0000-4000-8000-000000000000', 'navigate')).handled, true);
+  assert.equal(sw.lastResponse()?.url, '/offline-game.html');
   const keys = sw.cacheKeys();
   assert.ok(keys.includes('https://sphere.syahi.online/'));
+  assert.ok(keys.includes('https://sphere.syahi.online/offline-game.html'));
   assert.ok(!keys.some(k => k.includes('chat=')));
 });
 
