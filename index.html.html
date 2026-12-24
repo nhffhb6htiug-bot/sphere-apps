@@ -4361,50 +4361,84 @@ function insertEmoji(em){
   const a = i.selectionStart == null ? i.value.length : i.selectionStart, b = i.selectionEnd == null ? a : i.selectionEnd;
   i.setRangeText(em, a, b, 'end'); i.focus(); chatTyping();
 }
-// photo / video: preview → caption → upload with progress → retry on failure
+// photo / video: multi-select preview → sequential uploads → retry safely
 function pickChatMedia(input){
-  const f = input.files && input.files[0]; input.value = '';
-  if(!f) return;
-  const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : null;
-  if(!kind){ alert('You can send photos and videos here.'); return; }
-  if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert(`File is bigger than ${CHAT_MAX_MB} MB. Share big videos as a Google Drive link.`); return; }
+  const files = Array.from(input.files || []); input.value = '';
+  if(!files.length) return;
+  const valid = [];
+  for(const f of files){
+    const kind = f.type.startsWith('image/') ? 'image' : f.type.startsWith('video/') ? 'video' : null;
+    if(!kind){ alert(f.name + ': choose photos or videos only.'); continue; }
+    if(f.size > CHAT_MAX_MB * 1024 * 1024){ alert(f.name + ': file is bigger than ${CHAT_MAX_MB} MB.'); continue; }
+    valid.push({ f, kind, url: URL.createObjectURL(f), path: null, sent: false });
+  }
+  if(!valid.length) return;
+  if(valid.length > 20){
+    valid.slice(20).forEach(x => URL.revokeObjectURL(x.url));
+    valid.length = 20;
+    alert('You can send up to 20 photos/videos at once.');
+  }
   closeMediaPreview();
-  const url = URL.createObjectURL(f); PENDING_MEDIA = { f, kind, url };
   const cap = (document.getElementById('chatInput') || {}).value || '';
+  PENDING_MEDIA = { items: valid, busy: false };
+  const first = valid[0];
+  const previews = valid.slice(0,8).map(x => x.kind === 'image'
+    ? '<img src="' + x.url + '" alt="Selected photo">'
+    : '<video src="' + x.url + '" muted playsinline></video>').join('');
+  const more = valid.length > 8 ? '<span class="mp-more">+' + (valid.length-8) + ' more</span>' : '';
   const el = document.createElement('div'); el.id = 'mediaPreview'; el.className = 'media-preview';
-  el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'Send ' + (kind === 'image' ? 'photo' : 'video'));
-  el.innerHTML = `<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>${kind === 'image' ? 'Photo' : 'Video'} · ${(f.size / 1048576).toFixed(1)} MB</span></div>
-    <div class="mp-body">${kind === 'image' ? `<img src="${url}" alt="Preview">` : `<video src="${url}" controls playsinline></video>`}</div>
-    <div class="mp-err" id="mpErr" hidden></div><div class="mp-prog" id="mpProg" hidden><i></i></div>
-    <div class="mp-bar"><input id="mpCaption" placeholder="Add a caption…" maxlength="2000" value="${esc(cap)}"><button id="mpSend" aria-label="Send" onclick="sendPendingMedia()">➤</button></div>`;
+  el.setAttribute('role','dialog'); el.setAttribute('aria-label','Send ' + valid.length + ' photos or videos');
+  el.innerHTML = '<div class="mp-top"><button aria-label="Cancel" onclick="closeMediaPreview()">✕</button><span>' + valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total</span></div>' +
+    '<div class="mp-body" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;align-content:center;overflow:auto;padding:10px;">' + previews + more + '</div>' +
+    '<div class="mp-err" id="mpErr" hidden></div><div class="mp-prog" id="mpProg" hidden><i></i></div>' +
+    '<div class="mp-bar"><input id="mpCaption" placeholder="Add a caption…" maxlength="2000" value="' + esc(cap) + '"><button id="mpSend" aria-label="Send all ' + valid.length + ' files" onclick="sendPendingMedia()">➤</button></div>';
+  const top = el.querySelector('.mp-top span');
+  if(top) top.textContent = valid.length + ' selected · ' + (valid.reduce((n,x)=>n+x.f.size,0)/1048576).toFixed(1) + ' MB total';
+  el.querySelectorAll('.mp-body img,.mp-body video').forEach(node => { node.style.width='100%'; node.style.height='100px'; node.style.objectFit='contain'; node.style.borderRadius='10px'; });
   document.body.appendChild(el);
 }
 function closeMediaPreview(){
   const el = document.getElementById('mediaPreview'); if(el) el.remove();
-  if(PENDING_MEDIA){ try { URL.revokeObjectURL(PENDING_MEDIA.url); } catch(e) {} PENDING_MEDIA = null; }
+  if(PENDING_MEDIA){
+    (PENDING_MEDIA.items || []).forEach(x => { try { URL.revokeObjectURL(x.url); } catch(e) {} });
+    PENDING_MEDIA = null;
+  }
 }
 async function sendPendingMedia(){
   const p = PENDING_MEDIA; if(!p || p.busy) return;
   p.busy = true;
   const btn = document.getElementById('mpSend'), prog = document.getElementById('mpProg'), err = document.getElementById('mpErr');
   if(btn) btn.disabled = true; if(err) err.hidden = true; if(prog){ prog.hidden = false; prog.firstElementChild.style.width = '0%'; }
+  const items = p.items || [];
+  const total = items.length;
+  let done = items.filter(x => x.sent).length;
   try {
-    if(!p.path){
-      const user = getCurrentUser();
-      const ext = ((p.f.name.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 5)) || (p.kind === 'image' ? 'jpg' : 'mp4');
-      const path = `${user.id}/chat/${Date.now()}_${Math.random().toString(36).slice(2, 7)}.${ext}`;
-      await uploadWithProgress(path, p.f, (r) => { if(prog) prog.firstElementChild.style.width = Math.round(r * 100) + '%'; }, CHAT_BUCKET);
-      p.path = path;                                     // a retry after a failed send does not upload again
-    }
+    const user = getCurrentUser();
     const caption = ((document.getElementById('mpCaption') || {}).value || '').trim();
-    const ok = await insertMessage({ text: caption, media_path: p.path, media_type: p.kind, media_name: p.f.name.slice(0, 80) });
-    if(!ok) throw new Error('the message could not be sent');
-    const ci = document.getElementById('chatInput'); if(ci && caption && ci.value.trim() === caption) ci.value = '';
+    for(let i=0;i<items.length;i++){
+      const item = items[i];
+      if(item.sent) continue;
+      if(!item.path){
+        const ext = ((item.f.name.split('.').pop() || '').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,5)) || (item.kind==='image'?'jpg':'mp4');
+        const path = user.id + '/chat/' + Date.now() + '_' + Math.random().toString(36).slice(2,7) + '.' + ext;
+        await uploadWithProgress(path,item.f,(r)=>{
+          if(prog) prog.firstElementChild.style.width = Math.round(((done + r/total)/total)*100) + '%';
+          if(btn) btn.textContent = (done+1) + '/' + total;
+        },CHAT_BUCKET);
+        item.path = path;
+      }
+      const ok = await insertMessage({text:p.captionSent ? '' : caption,media_path:item.path,media_type:item.kind,media_name:item.f.name.slice(0,80)});
+      if(!ok) throw new Error('Could not send ' + item.f.name);
+      p.captionSent = true; item.sent = true; done++;
+      if(prog) prog.firstElementChild.style.width = Math.round(done/total*100) + '%';
+      if(btn) btn.textContent = done + '/' + total;
+    }
+    const ci = document.getElementById('chatInput'); if(ci && caption && ci.value.trim()===caption) ci.value='';
     clearReply(); closeMediaPreview();
   } catch(e){
     p.busy = false;
-    if(btn){ btn.disabled = false; btn.textContent = '↻'; btn.setAttribute('aria-label', 'Retry'); }
-    if(err){ err.hidden = false; err.textContent = 'Upload failed: ' + (e.message || e) + ' — tap ↻ to try again.'; }
+    if(btn){ btn.disabled=false; btn.textContent='↻'; btn.setAttribute('aria-label','Retry remaining files'); }
+    if(err){ err.hidden=false; err.textContent='Sent ' + done + ' of ' + total + '. ' + (e.message || e) + ' — tap ↻ to retry remaining files.'; }
   }
 }
 // full-screen photo viewer
@@ -7623,7 +7657,7 @@ SCREENS.chatThread = async () => {
   </div>
   <div class="screen" id="chatBox" style="padding-top:calc(104px + env(safe-area-inset-top, 0px)); padding-bottom:84px;">${body || '<p class="muted center-text" style="margin-top:20px;">Say hi 👋</p>'}</div>
   ${st.iBlocked ? `<div class="blocked-bar" onclick="setBlocked('${currentChatWith}', false)">You blocked this contact. <b style="color:var(--blue);">Tap to unblock.</b></div>` : `
-  <input type="file" id="chatFile" accept="image/*,video/*" style="display:none;" onchange="pickChatMedia(this)">
+  <input type="file" id="chatFile" accept="image/*,video/*" multiple style="display:none;" onchange="pickChatMedia(this)">
   <input type="file" id="chatCam" accept="image/*" capture="environment" style="display:none;" onchange="pickChatMedia(this)">
   <div id="replyBar" class="reply-bar" hidden></div>
   <div id="emojiPanel" class="emoji-panel" hidden></div>
