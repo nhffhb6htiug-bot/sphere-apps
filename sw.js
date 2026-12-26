@@ -1,7 +1,7 @@
-// Sphere PWA service worker v23 — launches Sphere Runner when the app is opened offline.
+// Sphere PWA service worker v24 — launches Sphere Runner when the app is opened offline.
 // Only static public assets may enter Cache Storage. In particular, Supabase
 // responses and account data are never cached, even if proxied by this origin.
-const CACHE = 'sphere-pastel-startup-v23';
+const CACHE = 'sphere-pastel-startup-v24';
 const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html',
   '/vendor/supabase-2.117.2.js', '/sphere-dark-theme.css', '/sphere-desktop.css'];
 const STATIC_INFLIGHT = new Map();
