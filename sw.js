@@ -2,7 +2,7 @@
 // Only static public assets may enter Cache Storage. In particular, Supabase
 // responses and account data are never cached, even if proxied by this origin.
 const CACHE = 'sphere-pastel-startup-v25';
-const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html',
+const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html', '/offline-game-pc.html',
   '/vendor/supabase-2.117.2.js', '/sphere-dark-theme.css', '/sphere-desktop.css'];
 const STATIC_INFLIGHT = new Map();
 const STATIC_ASSETS = /^\/(?:offline-game\.html|img\/[^?#]+|vendor\/supabase-2\.117\.2\.js|(?:icon|apple-touch-icon|notif-icon|notif-badge|favicon)[^/]*\.(?:png|webp|svg|ico)|sphere-(?:dark-theme|desktop)\.css|manifest\.json)$/i;
@@ -38,7 +38,7 @@ self.addEventListener('fetch', (event) => {
         }
         return res;
       }).catch(() => {
-        const fallback = url.pathname === '/offline-game.html' ? '/offline-game.html' : '/offline-game.html';
+        const fallback = url.pathname === '/offline-game-pc.html' ? '/offline-game-pc.html' : '/offline-game.html';
         return caches.match(fallback).then((game) => game || caches.match('/').then((shell) => shell || Response.error()));
       })
     );
