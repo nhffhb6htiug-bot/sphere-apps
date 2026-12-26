@@ -7398,8 +7398,20 @@ async function markDelivered(){
 }
 async function markRead(otherId){
   if(!currentUser || !otherId) return;
-  await sb.from('sp_messages').update({ read_at: new Date().toISOString() })
-    .eq('receiver_id', currentUser.id).eq('sender_id', otherId).is('read_at', null);
+  const uid = currentUser.id;
+  // A chat-list snapshot can be served instantly from SWR cache when Back is tapped.
+  // Invalidate every cached chat-list copy before acknowledging messages so the green
+  // unread pill cannot reappear while the fresh read state is being fetched.
+  for(const key of Array.from(SCREEN_CACHE.keys())){
+    if(key.startsWith(uid + '|') && key.includes('|chatList|')) SCREEN_CACHE.delete(key);
+  }
+  const { error } = await sb.from('sp_messages').update({ read_at: new Date().toISOString() })
+    .eq('receiver_id', uid).eq('sender_id', otherId).is('read_at', null);
+  if(error){ console.warn('Chat mark-read failed:', error); }
+  // Invalidate again after the write; a render may have populated the cache meanwhile.
+  for(const key of Array.from(SCREEN_CACHE.keys())){
+    if(key.startsWith(uid + '|') && key.includes('|chatList|')) SCREEN_CACHE.delete(key);
+  }
   refreshChatBadge();
 }
 document.addEventListener('visibilitychange', () => {
