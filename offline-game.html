@@ -661,7 +661,7 @@ $('themeBtn').addEventListener('click',()=>{
   const next=document.body.classList.contains('dark-theme')?'light':'dark';
   try{localStorage.setItem('sphereRunnerTheme',next);}catch(e){}
   applyTheme(next);
-});if(!muted)sfx.start();}
+});
 $('muteBtn').addEventListener('click',toggleMute);
 $('muteBtn').textContent=muted?'🔇':'🔊';
 
