@@ -2926,10 +2926,10 @@ function netNotice(){
 }
 let offlineGameDialog = null;
 function openOfflineGame(){
-  // Open the standalone game page instead of an iframe: some browsers / security
-  // policies block the embedded document even though the game itself is available.
+  // Keep the existing phone game unchanged; use the separately bundled uploaded game on desktop.
   try { sessionStorage.setItem('sphere_game_return', location.href); } catch(e) {}
-  location.href = '/offline-game.html?from=settings';
+  const isDesktop = window.matchMedia('(min-width: 700px) and (pointer: fine)').matches;
+  location.href = (isDesktop ? '/offline-game-pc.html' : '/offline-game.html') + '?from=settings';
 }
 // Add-on: gracefully refresh the active Home dashboard when a connection returns.
 // Never reload a form, chat draft, payment page, or project workflow automatically.
