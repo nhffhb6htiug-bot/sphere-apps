@@ -645,7 +645,7 @@ const endPtr=()=>{ptr.on=false;};
 canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercancel',endPtr);canvas.addEventListener('lostpointercapture',endPtr);
 $('start').addEventListener('click',primary);
 $('pauseBtn').addEventListener('click',()=>{if(state==='run')pause();else if(state==='paused')resume();});
-function toggleMute(){muted=!muted;store.set('sphereRunnerMute',muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';
+function toggleMute(){muted=!muted;store.set('sphereRunnerMute',muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';if(!muted)sfx.start();}
 
 function applyTheme(theme){
   const dark=theme==='dark';
