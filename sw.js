@@ -1,11 +1,11 @@
 // Sphere PWA service worker v25 — launches Sphere Runner when the app is opened offline.
 // Only static public assets may enter Cache Storage. In particular, Supabase
 // responses and account data are never cached, even if proxied by this origin.
-const CACHE = 'sphere-pastel-startup-v25';
+const CACHE = 'sphere-pastel-startup-v26';
 const PRECACHE = ['/', '/manifest.json', '/icon-192.png', '/icon-512.png', '/favicon.png', '/offline-game.html', '/offline-game-pc.html',
   '/vendor/supabase-2.117.2.js', '/sphere-dark-theme.css', '/sphere-desktop.css'];
 const STATIC_INFLIGHT = new Map();
-const STATIC_ASSETS = /^\/(?:offline-game\.html|img\/[^?#]+|vendor\/supabase-2\.117\.2\.js|(?:icon|apple-touch-icon|notif-icon|notif-badge|favicon)[^/]*\.(?:png|webp|svg|ico)|sphere-(?:dark-theme|desktop)\.css|manifest\.json)$/i;
+const STATIC_ASSETS = /^\/(?:offline-game(?:-pc)?\.html|img\/[^?#]+|vendor\/supabase-2\.117\.2\.js|(?:icon|apple-touch-icon|notif-icon|notif-badge|favicon)[^/]*\.(?:png|webp|svg|ico)|sphere-(?:dark-theme|desktop)\.css|manifest\.json)$/i;
 const CACHE_FIRST = /^\/(?:img\/[^?#]+\.(?:webp|png|jpe?g|svg)|vendor\/supabase-2\.117\.2\.js)$/i;
 const PRIVATE_PREFIX = /^\/(?:sb(?:\/|$)|api(?:\/|$)|rest\/v1(?:\/|$)|auth\/v1(?:\/|$)|functions\/v1(?:\/|$)|storage\/v1(?:\/|$))/i;
 
