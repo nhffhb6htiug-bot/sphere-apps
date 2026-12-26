@@ -73,6 +73,24 @@ body.portrait .card p{font-size:14px;line-height:1.5;margin:0 0 14px}
 body.portrait .card .stats{display:grid;grid-template-columns:1fr 1fr;gap:6px 14px;font-size:13px;margin:0 0 14px}
 body.portrait .card .stats b{float:right;margin-left:0}
 body.portrait .primary{padding:13px 30px;font-size:15px}
+
+/* ---------- saved light / dark theme ---------- */
+body.dark-theme{color:#f1e9ff;background:radial-gradient(ellipse at 15% 0%,#302044 0%,#171326 48%,#0b0b13 100%)}
+body.dark-theme .brand{color:#f5edff}
+body.dark-theme .tag,body.dark-theme .footer{color:#a99ac5}
+body.dark-theme .pill,body.dark-theme .ibtn{background:#211a31e8;border-color:#514064;color:#e9d5ff;box-shadow:0 4px 14px #0005}
+body.dark-theme .panel{background:linear-gradient(145deg,#211a31f0,#171323e8);border-color:#49385f;box-shadow:0 20px 50px #0008}
+body.dark-theme .stat small{color:#b8a8d0}
+body.dark-theme .stat strong{color:#f5edff}
+body.dark-theme .gamebox{background:#11101a;border-color:#59456d}
+body.dark-theme .overlay{background:linear-gradient(180deg,#100d1dcc,#21152de8)}
+body.dark-theme .card{background:#211a31f5;border-color:#59456d;color:#f5edff;box-shadow:0 14px 40px #0009}
+body.dark-theme .card p,body.dark-theme .card .stats{color:#d0c2e4}
+body.dark-theme .card .stats b{color:#fff}
+body.dark-theme .chip{background:#211a31ed;border-color:#59456d;color:#e9d5ff;box-shadow:0 2px 8px #0005}
+body.dark-theme .hint{color:#c5b5dd}
+body.dark-theme .card h1{background-image:linear-gradient(100deg,#c4b5fd,#f9a8d4)}
+
 </style>
 </head>
 <body>
@@ -84,6 +102,7 @@ body.portrait .primary{padding:13px 30px;font-size:15px}
     </div>
     <div class="right">
       <div class="pill">✦ OFFLINE<span class="hide-sm"> · NO INTERNET</span></div>
+      <button class="ibtn" id="themeBtn" aria-label="Switch dark or light mode" title="Dark / light mode">🌙</button>
       <button class="ibtn" id="pauseBtn" aria-label="Pause"></button>
       <button class="ibtn" id="muteBtn" aria-label="Sound on or off">🔊</button>
     </div>
@@ -626,7 +645,23 @@ const endPtr=()=>{ptr.on=false;};
 canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercancel',endPtr);canvas.addEventListener('lostpointercapture',endPtr);
 $('start').addEventListener('click',primary);
 $('pauseBtn').addEventListener('click',()=>{if(state==='run')pause();else if(state==='paused')resume();});
-function toggleMute(){muted=!muted;store.set('sphereRunnerMute',muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';if(!muted)sfx.start();}
+function toggleMute(){muted=!muted;store.set('sphereRunnerMute',muted?'1':'0');$('muteBtn').textContent=muted?'🔇':'🔊';
+
+function applyTheme(theme){
+  const dark=theme==='dark';
+  document.body.classList.toggle('dark-theme',dark);
+  $('themeBtn').textContent=dark?'☀️':'🌙';
+  $('themeBtn').setAttribute('aria-label',dark?'Switch to light mode':'Switch to dark mode');
+  document.querySelector('meta[name="theme-color"]').content=dark?'#171326':'#f9d0ea';
+}
+let savedTheme='light';
+try{savedTheme=localStorage.getItem('sphereRunnerTheme')||'light';}catch(e){}
+applyTheme(savedTheme);
+$('themeBtn').addEventListener('click',()=>{
+  const next=document.body.classList.contains('dark-theme')?'light':'dark';
+  try{localStorage.setItem('sphereRunnerTheme',next);}catch(e){}
+  applyTheme(next);
+});if(!muted)sfx.start();}
 $('muteBtn').addEventListener('click',toggleMute);
 $('muteBtn').textContent=muted?'🔇':'🔊';
 
