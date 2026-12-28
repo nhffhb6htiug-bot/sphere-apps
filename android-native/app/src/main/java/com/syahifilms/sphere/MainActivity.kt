@@ -136,7 +136,7 @@ class MainActivity : ComponentActivity() {
         if (!::browser.isInitialized) return false
         val page = runCatching { Uri.parse(browser.url ?: "") }.getOrNull() ?: return false
         return page.scheme == "https" && page.host in setOf(
-            "sphere-live.onrender.com", "sphere.syahi.online"
+            "sphere-fcm-staging.onrender.com", "sphere.syahi.online"
         )
     }
 
@@ -145,8 +145,8 @@ class MainActivity : ComponentActivity() {
         if (uri.scheme != "https" || uri.getQueryParameter("provider") != "google") return false
         if (uri.path?.endsWith("/auth/v1/authorize") != true) return false
         return uri.host in setOf(
-            "sphere-live.onrender.com",
-            "mljifvndqzmpwzpdsisb.supabase.co"
+            "sphere-fcm-staging.onrender.com",
+            "abxrlvigoouwbunnurkc.supabase.co"
         )
     }
 
@@ -289,7 +289,7 @@ class MainActivity : ComponentActivity() {
     private fun notificationStartUrl(source: Intent?): String? {
         val raw = source?.getStringExtra("sphere_open_url") ?: return null
         val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
-        if (uri.scheme != "https" || uri.host !in setOf("sphere-live.onrender.com", "sphere.syahi.online")) return null
+        if (uri.scheme != "https" || uri.host !in setOf("sphere-fcm-staging.onrender.com", "sphere.syahi.online")) return null
         if (uri.path != "/" || uri.queryParameterNames.any { it !in setOf("chat", "open") }) return null
         val chat = uri.getQueryParameter("chat")
         if (chat != null && runCatching { java.util.UUID.fromString(chat) }.isFailure) return null
@@ -505,7 +505,7 @@ class MainActivity : ComponentActivity() {
                 }
                 override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                     val url = request.url
-                    if (url.scheme == "https" && (url.host == "sphere-live.onrender.com" ||
+                    if (url.scheme == "https" && (url.host == "sphere-fcm-staging.onrender.com" ||
                         url.host?.endsWith(".supabase.co") == true)) return false
                     if (url.scheme == "https" || url.scheme == "http" || url.scheme == "mailto" ||
                         url.scheme == "tel" || url.scheme == "intent") {
@@ -554,7 +554,7 @@ class MainActivity : ComponentActivity() {
             // Restored WebViews do not always fire onPageCommitVisible again.
             browser.postDelayed({ if (!primaryPageFailed) splashOverlay.visibility = View.GONE }, 2500)
         } else {
-            browser.loadUrl(notificationStartUrl(intent) ?: "https://sphere-live.onrender.com/?source=app")
+            browser.loadUrl(notificationStartUrl(intent) ?: "https://sphere-fcm-staging.onrender.com/?source=app")
         }
         intent?.data?.takeIf { it.scheme == "sphereapp" && it.host == "auth" }?.let { pendingAuthUrl = it.toString() }
         pendingAuthUrl?.let { url -> browser.postDelayed({ deliverAuth(url) }, 2500); pendingAuthUrl = null }
