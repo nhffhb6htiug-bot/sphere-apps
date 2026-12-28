@@ -6,7 +6,7 @@ writeFileSync(join(TMP, 'webpush.mjs'), readFileSync(new URL('webpush.js', FN), 
 writeFileSync(join(TMP, 'pushcore.mjs'), readFileSync(new URL('pushcore.js', FN), 'utf8').replace("from './webpush.js'", "from './webpush.mjs'"));
 const { handle, ackToken } = await import(join(TMP, 'pushcore.mjs'));
 const { b64u, ub64u } = await import(join(TMP, 'webpush.mjs'));
-import { createECDH, hkdfSync, createDecipheriv } from 'node:crypto';
+import { createECDH, hkdfSync, createDecipheriv, generateKeyPairSync } from 'node:crypto';
 let pass = 0, fail = 0; const check = (n, ok, d = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); };
 // ---- tiny in-memory database with the query shapes the function uses ----
 function makeDb(){
@@ -91,6 +91,29 @@ check('F9 a network error marks it failed without crashing', db.T.sp_notificatio
 db.T.sp_notifications.push({ id: 'n4', user_id: S, title: 'New bid', body: '', category: 'bids', push_status: 'pending', created_at: new Date().toISOString() });
 r = await handle(req({ id: 'n4' }, SECRET), db, fakeFetch);
 check('F10 a person with no phones registered → no_device (nothing sent)', db.T.sp_notifications.find(x => x.id === 'n4').push_status === 'no_device');
+// F12 native Android FCM uses a server-signed Google OAuth assertion and sends a data-only message.
+const fcmDb = makeDb();
+const FCM_USER = '33333333-3333-4333-8333-333333333333';
+const FCM_SENDER = '44444444-4444-4444-8444-444444444444';
+fcmDb.T.sp_fcm_tokens.push({id:'fcm1',user_id:FCM_USER,token:'f'.repeat(160)});
+fcmDb.T.sp_notifications.push({id:'fcm-notice',user_id:FCM_USER,title:'New Sphere message',body:'A new edit is ready',category:'messages',sender_id:FCM_SENDER,push_status:'pending',created_at:new Date().toISOString()});
+const {privateKey:fcmPrivateKey}=generateKeyPairSync('rsa',{modulusLength:2048,publicExponent:65537});
+const fcmServiceAccount={project_id:'sphere-notifications-c0a5b',private_key:fcmPrivateKey.export({type:'pkcs8',format:'pem'}),client_email:'sphere-fcm@test.iam.gserviceaccount.com',token_uri:'https://oauth2.googleapis.com/token'};
+const fcmCalls=[];
+const fcmFetch=async(url,init)=>{
+  if(url===fcmServiceAccount.token_uri) return {ok:true,status:200,json:async()=>({access_token:'test-google-access-token',expires_in:3600})};
+  fcmCalls.push({url,init});
+  return {ok:true,status:200,json:async()=>({name:'projects/sphere-notifications-c0a5b/messages/1'})};
+};
+const fcmResult=await handle(req({id:'fcm-notice'},fcmDb.cfg.trigger_secret),fcmDb,fcmFetch,fcmServiceAccount);
+const fcmMessage=JSON.parse(fcmCalls[0].init.body).message;
+check('F12 native FCM sends a data-only chat notification with the right Firebase project, token and chat destination',
+  fcmResult.body.results[0].sent===1 && fcmDb.T.sp_notifications[0].push_status==='sent' &&
+  fcmCalls[0].url==='https://fcm.googleapis.com/v1/projects/sphere-notifications-c0a5b/messages:send' &&
+  fcmCalls[0].init.headers.Authorization==='Bearer test-google-access-token' &&
+  fcmMessage.token==='f'.repeat(160) && fcmMessage.data.chatWith===FCM_SENDER &&
+  fcmMessage.data.title==='New Sphere message' && fcmMessage.android.priority==='HIGH');
+
 // F11 sweep: only pending older than a minute
 throwFor = {}; db.T.sp_notifications.push({ id: 'n5', user_id: U, title: 'Old', body: '', category: 'general', push_status: 'pending', created_at: new Date(Date.now() - 120000).toISOString() },
                                           { id: 'n6', user_id: U, title: 'Fresh', body: '', category: 'general', push_status: 'pending', created_at: new Date().toISOString() });
