@@ -18,6 +18,11 @@ Deno.serve(async(req)=>{
     if(token.length<80||token.length>4096) return new Response(JSON.stringify({ok:false,error:"invalid token"}),{status:400,headers:{...cors,"Content-Type":"application/json"}});
     const {error}=await admin.from("sp_fcm_tokens").upsert({user_id:user.id,token,platform:"android",updated_at:new Date().toISOString()},{onConflict:"token"});
     if(error) throw error;
+    const {data:prefRow,error:prefReadError}=await admin.from("sp_notification_prefs").select("prefs").eq("user_id",user.id).maybeSingle();
+    if(prefReadError) throw prefReadError;
+    const mergedPrefs={...(prefRow?.prefs||{}),push:true};
+    const {error:prefWriteError}=await admin.from("sp_notification_prefs").upsert({user_id:user.id,prefs:mergedPrefs,updated_at:new Date().toISOString()},{onConflict:"user_id"});
+    if(prefWriteError) throw prefWriteError;
     return new Response(JSON.stringify({ok:true}),{status:200,headers:{...cors,"Content-Type":"application/json"}});
   }catch(e){
     console.error("sphere-fcm-register failed",String(e?.message||e).slice(0,120));
