@@ -11,6 +11,7 @@ create table if not exists public.sp_fcm_tokens (
 create index if not exists sp_fcm_tokens_user_idx on public.sp_fcm_tokens(user_id);
 alter table public.sp_fcm_tokens enable row level security;
 revoke all on public.sp_fcm_tokens from anon, authenticated;
+grant all on public.sp_fcm_tokens to service_role;
 comment on table public.sp_fcm_tokens is 'Private native FCM registration tokens; service-role Edge Functions only.';
 insert into public.sp_schema_versions(version,name)
 values ('065','Native Android Firebase Cloud Messaging device tokens')
