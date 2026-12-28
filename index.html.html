@@ -2948,6 +2948,88 @@ window.addEventListener('online', () => {
 if(!navigator.onLine){ NET_DOWN_AT = Date.now(); netNotice(); }
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'sb-' + SPHERE_CONFIG.supabaseProjectRef + '-auth-token' }, global: { fetch: trackedFetch } });
+
+// ---- Native Android FCM registration (does not replace browser Web Push) ----
+let SP_FCM_REGISTER_BUSY = false;
+async function sphereRegisterFcmToken(){
+  if(SP_FCM_REGISTER_BUSY || !window.SphereAndroid || typeof SphereAndroid.getFcmToken !== 'function') return;
+  const token = String(SphereAndroid.getFcmToken() || '').trim();
+  if(!token) return;
+  try {
+    const { data: sessionData } = await sb.auth.getSession();
+    const session = sessionData && sessionData.session;
+    if(!session || !session.access_token) return;
+    if(typeof SphereAndroid.hasNotificationPermission === 'function' && !SphereAndroid.hasNotificationPermission()){
+      if(!sessionStorage.getItem('sphere_android_notification_prompted')){
+        sessionStorage.setItem('sphere_android_notification_prompted','1');
+        if(window.confirm('Allow Sphere notifications? You will receive new messages and important project updates even when Sphere is in the background.')){
+          SphereAndroid.requestNotificationPermission();
+        }
+      }
+      return;
+    }
+    SP_FCM_REGISTER_BUSY = true;
+    const { error } = await sb.functions.invoke('sphere-fcm-register', {
+      body: { token, platform: 'android' },
+      headers: { Authorization: 'Bearer ' + session.access_token }
+    });
+    if(error) console.warn('Sphere notification registration unavailable');
+  } catch(e) {
+    console.warn('Sphere notification registration unavailable');
+  } finally {
+    SP_FCM_REGISTER_BUSY = false;
+  }
+}
+window.sphereRegisterFcmToken = sphereRegisterFcmToken;
+window.addEventListener('sphere-fcm-token-updated', sphereRegisterFcmToken);
+window.addEventListener('sphere-notification-permission-changed', e => {
+  if(e && e.detail && e.detail.granted) sphereRegisterFcmToken();
+});
+document.addEventListener('visibilitychange', () => { if(!document.hidden) sphereRegisterFcmToken(); });
+window.addEventListener('focus', sphereRegisterFcmToken);
+setTimeout(sphereRegisterFcmToken, 1800);
+
+
+// ---- Native Android FCM registration (does not replace browser Web Push) ----
+let SP_FCM_REGISTER_BUSY = false;
+async function sphereRegisterFcmToken(){
+  if(SP_FCM_REGISTER_BUSY || !window.SphereAndroid || typeof SphereAndroid.getFcmToken !== 'function') return;
+  const token = String(SphereAndroid.getFcmToken() || '').trim();
+  if(!token) return;
+  try {
+    const { data: sessionData } = await sb.auth.getSession();
+    const session = sessionData && sessionData.session;
+    if(!session || !session.access_token) return;
+    if(typeof SphereAndroid.hasNotificationPermission === 'function' && !SphereAndroid.hasNotificationPermission()){
+      if(!sessionStorage.getItem('sphere_android_notification_prompted')){
+        sessionStorage.setItem('sphere_android_notification_prompted','1');
+        if(window.confirm('Allow Sphere notifications? You will receive new messages and important project updates even when Sphere is in the background.')){
+          SphereAndroid.requestNotificationPermission();
+        }
+      }
+      return;
+    }
+    SP_FCM_REGISTER_BUSY = true;
+    const { error } = await sb.functions.invoke('sphere-fcm-register', {
+      body: { token, platform: 'android' },
+      headers: { Authorization: 'Bearer ' + session.access_token }
+    });
+    if(error) console.warn('Sphere notification registration unavailable');
+  } catch(e) {
+    console.warn('Sphere notification registration unavailable');
+  } finally {
+    SP_FCM_REGISTER_BUSY = false;
+  }
+}
+window.sphereRegisterFcmToken = sphereRegisterFcmToken;
+window.addEventListener('sphere-fcm-token-updated', sphereRegisterFcmToken);
+window.addEventListener('sphere-notification-permission-changed', e => {
+  if(e && e.detail && e.detail.granted) sphereRegisterFcmToken();
+});
+document.addEventListener('visibilitychange', () => { if(!document.hidden) sphereRegisterFcmToken(); });
+window.addEventListener('focus', sphereRegisterFcmToken);
+setTimeout(sphereRegisterFcmToken, 1800);
+
 // Razorpay public merchant key comes from each server-created order, never from a stale HTML constant.
 
 /* ============ ROLES ============ */
