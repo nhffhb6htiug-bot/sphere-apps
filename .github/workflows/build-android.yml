@@ -3,7 +3,7 @@ name: Build Sphere Android app
 
 on:
   push:
-    branches: [main, android-fcm-notifications]
+    branches: [main, android-fcm-notifications, android-fcm-staging-test]
     paths:
       - "android-native/**"
       - ".github/workflows/build-android.yml"
