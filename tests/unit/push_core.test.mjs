@@ -10,7 +10,7 @@ import { createECDH, hkdfSync, createDecipheriv } from 'node:crypto';
 let pass = 0, fail = 0; const check = (n, ok, d = '') => { ok ? pass++ : fail++; console.log((ok ? 'PASS ' : 'FAIL ') + n + (d ? ' — ' + d : '')); };
 // ---- tiny in-memory database with the query shapes the function uses ----
 function makeDb(){
-  const T = { sp_notifications: [], sp_push_subs: [], sp_messages: [] }; const cfg = { vapid_public: null, vapid_private: null, trigger_secret: 'a'.repeat(64), subject: 'https://sphere-live.onrender.com' };
+  const T = { sp_notifications: [], sp_push_subs: [], sp_fcm_tokens: [], sp_messages: [] }; const cfg = { vapid_public: null, vapid_private: null, trigger_secret: 'a'.repeat(64), subject: 'https://sphere-live.onrender.com' };
   let keyCalls = 0;
   const db = {
     T, cfg, get keyCalls(){ return keyCalls; },
