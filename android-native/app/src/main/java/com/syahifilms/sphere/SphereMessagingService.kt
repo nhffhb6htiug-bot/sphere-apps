@@ -28,7 +28,7 @@ class SphereMessagingService : FirebaseMessagingService() {
         val data = message.data
         val title = data["title"]?.take(80)?.ifBlank { "Sphere" } ?: "Sphere"
         val body = data["body"]?.take(300).orEmpty()
-        val chatWith = data["chatWith"]?.takeIf { UUID.fromString(it).toString() == it.lowercase() }
+        val chatWith = data["chatWith"]?.takeIf { raw -> runCatching { UUID.fromString(raw).toString() == raw.lowercase() }.getOrDefault(false) }
         val target = if (chatWith != null) {
             "https://sphere-live.onrender.com/?chat=$chatWith"
         } else {
