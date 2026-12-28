@@ -2862,11 +2862,12 @@ const SPHERE_CONFIG = Object.freeze({
   // All traffic goes through Sphere's Cloudflare proxy (works even where ISPs block *.supabase.co)
   // On the live site the app talks to Supabase through its OWN address (/sb, a Render rewrite) —
   // some Indian networks block *.workers.dev and supabase.co. Elsewhere (tests, local) the old address.
-  supabaseUrl: 'https://mljifvndqzmpwzpdsisb.supabase.co',
-  supabaseKey: 'sb_publishable_NMDdLfHNrVSXFBWwFD-ulg_dh_YU5Kr',   // new production publishable key
-  supabaseProjectRef: 'mljifvndqzmpwzpdsisb',
-  paymentMode: 'live',
-  paymentGatewayEnabled: true, // Checkout public key always comes from the authenticated Razorpay order response,                        // rzp_test_ = test money, rzp_live_ = real money
+  supabaseUrl: 'https://abxrlvigoouwbunnurkc.supabase.co',
+  supabaseKey: 'sb_publishable_afzJDg4xrHCGuLCkqSFvcw_UYuWBrtw', // staging publishable key
+  supabaseProjectRef: 'abxrlvigoouwbunnurkc',
+  paymentMode: 'test',
+  paymentGatewayEnabled: false,
+  appEnv: 'staging', // Checkout public key always comes from the authenticated Razorpay order response,                        // rzp_test_ = test money, rzp_live_ = real money
   googleClientId: '258192736968-ocmgvgkm00t0sglunn6tqgodpf6d4ak2.apps.googleusercontent.com',
   website: 'https://sphere-live.onrender.com',
   // Which modules are built (Parts 1–18). Not used to hide screens — kept for reference / future switches.
