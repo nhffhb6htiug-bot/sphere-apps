@@ -1,6 +1,8 @@
 package com.syahifilms.sphere
 
 import android.annotation.SuppressLint
+import android.Manifest
+import android.content.pm.PackageManager
 import android.webkit.JavascriptInterface
 import android.content.ActivityNotFoundException
 import android.content.Intent
@@ -21,6 +23,7 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -32,6 +35,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.google.firebase.messaging.FirebaseMessaging
 import androidx.lifecycle.lifecycleScope
 import com.syahifilms.sphere.data.GoogleAuth
 import kotlinx.coroutines.launch
@@ -52,6 +57,9 @@ class MainActivity : ComponentActivity() {
     private var pendingAuthUrl: String? = null
     private var googleLoginInProgress = false
     private var googleBrowserFallbackUrl: String? = null
+    private val notificationPermissionLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (::browser.isInitialized) browser.evaluateJavascript("window.dispatchEvent(new CustomEvent('sphere-notification-permission-changed',{detail:{granted:$granted}}))", null)
+    }
 
     private fun createSplashOverlay(): FrameLayout {
         val purple = Color.rgb(117, 57, 233)
@@ -173,6 +181,24 @@ class MainActivity : ComponentActivity() {
         @JavascriptInterface fun requestNativeGoogleLogin() {
             runOnUiThread { startNativeGoogleLogin(googleBrowserFallbackUrl) }
         }
+        @JavascriptInterface fun getFcmToken(): String = getSharedPreferences("sphere_fcm", MODE_PRIVATE).getString("token", "").orEmpty()
+        @JavascriptInterface fun hasNotificationPermission(): Boolean = Build.VERSION.SDK_INT < 33 ||
+            ContextCompat.checkSelfPermission(this@MainActivity, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        @JavascriptInterface fun requestNotificationPermission() {
+            runOnUiThread {
+                if (Build.VERSION.SDK_INT >= 33 && !hasNotificationPermission()) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }
+        }
+        @JavascriptInterface fun openNotificationSettings() {
+            runOnUiThread {
+                val settings = Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                    putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, packageName)
+                }
+                startActivity(settings)
+            }
+        }
         @JavascriptInterface fun reportGoogleLoginError(message: String) {
             runOnUiThread {
                 if (trustedSpherePage()) showGoogleError(message)
@@ -260,9 +286,21 @@ class MainActivity : ComponentActivity() {
         val quoted = org.json.JSONObject.quote(url)
         browser.evaluateJavascript("(async()=>{try{const u=new URL($quoted);const h=new URLSearchParams(u.hash.slice(1));const q=u.searchParams;const at=h.get('access_token')||q.get('access_token');const rt=h.get('refresh_token')||q.get('refresh_token');let error;if(at&&rt){({error}=await sb.auth.setSession({access_token:at,refresh_token:rt}));}else if(q.get('code')){({error}=await sb.auth.exchangeCodeForSession(q.get('code')));}else{throw Error(q.get('error_description')||h.get('error_description')||'No authentication tokens returned');}if(error)throw error;const user=await fetchAndSetCurrentUser();if(user)nav(sphereEntryScreen(user));else{const res=await sb.auth.getUser();pendingAuthUser=res.data.user;nav('chooseRole');}}catch(e){alert('Google login failed: '+e.message)}})();", null)
     }
+    private fun notificationStartUrl(source: Intent?): String? {
+        val raw = source?.getStringExtra("sphere_open_url") ?: return null
+        val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+        if (uri.scheme != "https" || uri.host !in setOf("sphere-live.onrender.com", "sphere.syahi.online")) return null
+        if (uri.path != "/" || uri.queryParameterNames.any { it !in setOf("chat", "open") }) return null
+        val chat = uri.getQueryParameter("chat")
+        if (chat != null && runCatching { java.util.UUID.fromString(chat) }.isFailure) return null
+        if (uri.getQueryParameter("open") != null && uri.getQueryParameter("open") != "notifications") return null
+        return uri.toString()
+    }
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         intent.data?.takeIf { it.scheme == "sphereapp" && it.host == "auth" }?.let { deliverAuth(it.toString()) }
+        notificationStartUrl(intent)?.let { if (::browser.isInitialized) browser.loadUrl(it) }
     }
     private var fileCallback: ValueCallback<Array<Uri>>? = null
     private var pickingDocuments = false
@@ -507,12 +545,16 @@ class MainActivity : ComponentActivity() {
             addView(splashOverlay, FrameLayout.LayoutParams(-1, -1))
         }
         setContentView(surface)
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { token ->
+            getSharedPreferences("sphere_fcm", MODE_PRIVATE).edit().putString("token", token).apply()
+            if (::browser.isInitialized) browser.evaluateJavascript("window.dispatchEvent(new Event('sphere-fcm-token-updated'))", null)
+        }
         if (savedInstanceState != null) {
             browser.restoreState(savedInstanceState)
             // Restored WebViews do not always fire onPageCommitVisible again.
             browser.postDelayed({ if (!primaryPageFailed) splashOverlay.visibility = View.GONE }, 2500)
         } else {
-            browser.loadUrl("https://sphere-live.onrender.com/?source=app")
+            browser.loadUrl(notificationStartUrl(intent) ?: "https://sphere-live.onrender.com/?source=app")
         }
         intent?.data?.takeIf { it.scheme == "sphereapp" && it.host == "auth" }?.let { pendingAuthUrl = it.toString() }
         pendingAuthUrl?.let { url -> browser.postDelayed({ deliverAuth(url) }, 2500); pendingAuthUrl = null }
