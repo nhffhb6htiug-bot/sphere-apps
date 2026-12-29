@@ -2828,7 +2828,6 @@ setTimeout(function(){
 <aside id="sphereDesktopNav" aria-label="Sphere desktop navigation" hidden></aside>
 <header id="sphereDesktopTop" aria-label="Sphere desktop page actions" hidden></header>
 
-<script src="https://checkout.razorpay.com/v1/checkout.js"></script>
 <script src="vendor/supabase-2.117.2.js"></script>
 <script>if(!window.supabase){ document.write('<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"><\/script>'); }</script>
 <script>
@@ -4176,6 +4175,25 @@ function showSphereDialog(message){
 // Every payment opens Razorpay with UPI ONLY: the phone's UPI apps (GPay, PhonePe, Paytm…) are shown,
 // the amount is already filled in, the user just enters the PIN. No cards / netbanking / wallets.
 // The server still checks every payment before anything is unlocked.
+// Razorpay's checkout script is loaded only when someone pays, so app start is lighter.
+let razorpayLoading = null;
+function loadRazorpay(){
+  if(typeof Razorpay !== 'undefined') return Promise.resolve(true);
+  if(!razorpayLoading) razorpayLoading = new Promise(resolve => {
+    const el = document.createElement('script');
+    const done = () => {
+      clearTimeout(timer);
+      const ok = typeof Razorpay !== 'undefined';
+      if(!ok){ el.remove(); razorpayLoading = null; }   // allow a retry
+      resolve(ok);
+    };
+    const timer = setTimeout(done, 15000);
+    el.src = 'https://checkout.razorpay.com/v1/checkout.js';
+    el.onload = done; el.onerror = done;
+    document.head.appendChild(el);
+  });
+  return razorpayLoading;
+}
 function spRazorpay(opts){
   // UPI first (your phone's UPI apps, amount filled in, just the PIN). The other methods stay below
   // only because Razorpay has not switched UPI on for this account yet — otherwise checkout shows
@@ -10672,7 +10690,7 @@ async function payWithRazorpay(jobId){
   payBusy = true;            // Part 19.4: block a second tap at once — before anything is awaited (double tap = double charge)
   const job = await getJob(jobId);
   if(!job){ payBusy = false; return; }
-  if(typeof Razorpay === 'undefined'){ payBusy = false; alert('The payment page did not load. Check your internet and try again.'); return; }
+  if(!await loadRazorpay()){ payBusy = false; alert('The payment page did not load. Check your internet and try again.'); return; }
   const user = getCurrentUser();
   const btn = document.getElementById('payBtn');
   const busy = on => { payBusy = on; if(btn){ btn.disabled = on; btn.textContent = on ? 'Opening secure payment…' : `🔒 Pay ${rupees(job.lockedAmount || job.budget)} securely`; } };
@@ -11623,7 +11641,7 @@ async function payExtra(extraId, jobId){
     if(!error && data && data.ok) order = data;
     else if(data && data.paid){ alert('Already paid ✅'); currentJobId = jobId; return nav('projectStatus'); }
   } catch(e) {}
-  if(!order || typeof Razorpay === 'undefined' || !/^rzp_live_[A-Za-z0-9]+$/.test(String(order.key_id || ''))){
+  if(!order || !await loadRazorpay() || !/^rzp_live_[A-Za-z0-9]+$/.test(String(order.key_id || ''))){
     if(btn) btn.disabled = false;
     alert('Payment could not start right now. Please try again in a minute — nothing was charged.');
     const d = btn && btn.parentElement && btn.parentElement.querySelector('details'); if(d) d.open = true;
@@ -13363,7 +13381,7 @@ async function payFee(kind, after, preFee){
     const { data, error: e2 } = await sb.functions.invoke('sphere-extra-payment', { body: { action: 'create', feeId: f.id } });
     if(!e2 && data && data.ok) order = data;
   } catch(e) {}
-  if(!order || typeof Razorpay === 'undefined' || !/^rzp_live_[A-Za-z0-9]+$/.test(String(order.key_id || ''))){
+  if(!order || !await loadRazorpay() || !/^rzp_live_[A-Za-z0-9]+$/.test(String(order.key_id || ''))){
     if(btn) btn.disabled = false;
     if(kind === 'contact_unlock'){ alert('Online payment is not available right now. Please try again a little later — nothing was charged.'); return; }
     alert('Payment could not start right now. Please try again in a minute — nothing was charged.');
