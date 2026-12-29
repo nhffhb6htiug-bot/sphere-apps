@@ -3010,7 +3010,7 @@ function sphereUpdateNativeNotifBanner(){
   banner.id = 'sphereNativeNotifBanner';
   banner.setAttribute('role','region');
   banner.setAttribute('aria-label','Sphere notification permission');
-  banner.innerHTML = '<span class="sp-native-notif-icon" aria-hidden="true">🔔</span><span class="sp-native-notif-copy"><b>Turn on Sphere notifications</b><small>Get messages and project updates in your phone notification bar, even when Sphere is closed.</small></span><button type="button" class="sp-native-notif-action" onclick="sphereRequestNativeNotifications()">Enable</button><button type="button" class="sp-native-notif-close" aria-label="Close" onclick="sessionStorage.setItem(\\'sphere_native_notif_banner_dismissed\\',\\'1\\');this.parentNode.remove()">×</button>';
+  banner.innerHTML = '<span class="sp-native-notif-icon" aria-hidden="true">🔔</span><span class="sp-native-notif-copy"><b>Turn on Sphere notifications</b><small>Get messages and project updates in your phone notification bar, even when Sphere is closed.</small></span><button type="button" class="sp-native-notif-action" onclick="sphereRequestNativeNotifications()">Enable</button><button type="button" class="sp-native-notif-close" aria-label="Close" onclick="sessionStorage.setItem(\'sphere_native_notif_banner_dismissed\',\'1\');this.parentNode.remove()">×</button>';
   document.body.appendChild(banner);
 }
 function sphereRequestNativeNotifications(){
