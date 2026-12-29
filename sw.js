@@ -30,17 +30,33 @@ self.addEventListener('fetch', (event) => {
   // Navigations: fresh-first. If the app shell cannot load because the device is offline,
   // launch the precached Sphere Runner instead. Never cache account-specific query parameters.
   if (req.mode === 'navigate') {
+    const isAppPage = url.pathname === '/' || url.pathname === '/index.html';
+    // Fetch fresh, and save a good copy of the app page (even if it arrives late).
+    const network = fetch(req).then(async (res) => {
+      if (res && res.ok && (isAppPage || url.pathname === '/offline-game.html')) {
+        const copy = res.clone();
+        const cachePath = isAppPage ? '/' : '/offline-game.html';
+        event.waitUntil(caches.open(CACHE).then((c) => c.put(cachePath, copy)).catch(() => {}));
+      }
+      return res;
+    });
+    event.waitUntil(network.then(() => {}, () => {}));
+
+    // Weak network: after 6 seconds open the saved app page instead of staying blank.
+    // With no saved page, keep waiting for the network.
+    let timer;
+    const slow = new Promise((resolve) => {
+      if (!isAppPage) return;
+      timer = setTimeout(() => {
+        caches.match('/').then((shell) => { if (shell) resolve(shell); }).catch(() => {});
+      }, 6000);
+    });
+
     event.respondWith(
-      fetch(req).then((res) => {
-        if (res && res.ok && (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/offline-game.html')) {
-          const cachePath = url.pathname === '/offline-game.html' ? '/offline-game.html' : '/';
-          event.waitUntil(caches.open(CACHE).then((c) => c.put(cachePath, res.clone())).catch(() => {}));
-        }
-        return res;
-      }).catch(() => {
+      Promise.race([network, slow]).catch(() => {
         const fallback = url.pathname === '/offline-game-pc.html' ? '/offline-game-pc.html' : '/offline-game.html';
         return caches.match(fallback).then((game) => game || caches.match('/').then((shell) => shell || Response.error()));
-      })
+      }).finally(() => clearTimeout(timer))
     );
     return;
   }
