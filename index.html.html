@@ -3029,6 +3029,9 @@ function sphereOpenNativeNotifSettings(){
 }
 setTimeout(sphereRegisterFcmToken, 1800);
 setTimeout(sphereUpdateNativeNotifBanner, 2200);
+// Re-check after login: the first page-load timer can run before the user session is ready.
+// This keeps the Android notification banner visible on Home until permission is enabled.
+setInterval(() => { if(getCurrentUser()) sphereUpdateNativeNotifBanner(); }, 3000);
 
 
 
