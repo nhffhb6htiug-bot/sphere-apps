@@ -5997,7 +5997,7 @@ function selectRole(r){
 async function doSignup(){
   const name=document.getElementById('suName').value.trim();
   const email=document.getElementById('suEmail').value.trim();
-  const pass=document.getElementById('suPass').value.trim();
+  const pass=document.getElementById('suPass').value; // exact, same as login
   if(!name||!email||!pass){ alert('Please fill all fields'); return; }
   const phone = readPhone('suPhone');
   if(!phone) return;
