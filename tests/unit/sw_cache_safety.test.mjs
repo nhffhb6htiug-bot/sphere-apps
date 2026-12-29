@@ -45,7 +45,7 @@ function createWorker() {
       match: async (request, options) => cache.match(request, options),
     },
     Response: { error: () => ({ ok: false, offline: true }) },
-    URL, Promise, Date, JSON, RegExp, String, Object, Array
+    URL, Promise, Date, JSON, RegExp, String, Object, Array, setTimeout, clearTimeout
   };
   vm.runInNewContext(script, context, { filename: 'sw.js' });
   let lastResponse = null;
