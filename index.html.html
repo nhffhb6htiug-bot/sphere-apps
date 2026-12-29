@@ -2960,7 +2960,6 @@ if(!navigator.onLine){ NET_DOWN_AT = Date.now(); netNotice(); }
 
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, { auth: { storageKey: 'sb-' + SPHERE_CONFIG.supabaseProjectRef + '-auth-token' }, global: { fetch: trackedFetch } });
 
-<script>
 // ---- Native Android FCM registration (separate from browser Web Push) ----
 let SP_FCM_REGISTER_BUSY = false;
 async function sphereRegisterFcmToken(){
@@ -3021,8 +3020,6 @@ function sphereRequestNativeNotifications(){
 setTimeout(sphereRegisterFcmToken, 1800);
 setTimeout(sphereUpdateNativeNotifBanner, 2200);
 setInterval(() => { if(getCurrentUser()) sphereUpdateNativeNotifBanner(); }, 3000);
-</script>
-
 // Razorpay public merchant key comes from each server-created order, never from a stale HTML constant.
 
 /* ============ ROLES ============ */
