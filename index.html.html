@@ -2797,12 +2797,25 @@ body[data-sphere-screen="chatThread"] .chat-input-bar #sendBtn{
   .sphere-suggest-row{gap:7px;}
   .sphere-suggest-view,.sphere-progress-view{min-width:58px;padding-inline:9px!important;}
 }
+
+/* Sphere Android notification settings banner */
+#sphereApkNotifBanner{display:none;position:relative;z-index:80;margin:8px 12px 10px;padding:12px 13px;border:1px solid #dbe5ff;border-radius:15px;background:#fff;box-shadow:0 4px 16px rgba(22,87,255,.10);align-items:center;gap:10px;color:#172033}
+#sphereApkNotifBanner .sanb-icon{width:36px;height:36px;flex:0 0 36px;border-radius:12px;background:#edf2ff;display:grid;place-items:center;font-size:19px}
+#sphereApkNotifBanner .sanb-copy{min-width:0;flex:1}
+#sphereApkNotifBanner .sanb-copy b{display:block;font-size:13px;font-weight:800}
+#sphereApkNotifBanner .sanb-copy span{display:block;font-size:11px;line-height:1.35;color:#667085;margin-top:3px}
+#sphereApkNotifBanner .sanb-btn{border:0;border-radius:18px;padding:9px 11px;background:#1657ff;color:#fff;font-size:11px;font-weight:800;white-space:nowrap}
+#sphereApkNotifBanner .sanb-close{border:0;background:transparent;color:#7b8495;font-size:17px;padding:3px}
+html.sphere-dark #sphereApkNotifBanner{background:#202536;border-color:#39445e;color:#f5f7ff}
+html.sphere-dark #sphereApkNotifBanner .sanb-copy span{color:#b4bfd3}
+
 </style>
 <link rel="stylesheet" href="/sphere-dark-theme.css?v=5">
 <link rel="stylesheet" href="/sphere-desktop.css?v=4">
 </head>
 <body>
 <div class="wco-drag"></div>
+<div id="sphereApkNotifBanner" role="region" aria-label="Notification settings"><div class="sanb-icon" aria-hidden="true">🔔</div><div class="sanb-copy"><b>Turn on Sphere notifications</b><span>Allow notifications in phone settings to receive updates when Sphere is closed.</span></div><button class="sanb-btn" type="button" onclick="sphereShowApkNotifSteps()">Enable</button><button class="sanb-close" type="button" aria-label="Dismiss" onclick="sphereHideApkNotifBanner()">×</button></div>
 
 <div id="app">
   <div class="splash-wrap sphere-launch-screen" role="status" aria-live="polite" aria-label="Sphere is loading">
@@ -14195,5 +14208,32 @@ nav('splash');
 })();
 
 </script>
+
+<script>
+(function(){
+  window.sphereHideApkNotifBanner=function(){
+    var el=document.getElementById('sphereApkNotifBanner');
+    if(el)el.style.display='none';
+    try{sessionStorage.setItem('sphere_apk_notif_banner_hide','1')}catch(e){}
+  };
+  window.sphereShowApkNotifSteps=function(){
+    alert('To enable Sphere notifications:\\n1. Open your phone Settings.\\n2. Tap Apps → Sphere.\\n3. Tap Notifications.\\n4. Turn on Allow notifications.');
+  };
+  function updateSphereApkNotifBanner(){
+    var el=document.getElementById('sphereApkNotifBanner');
+    if(!el)return;
+    var isApk=typeof IN_ANDROID_APP!=='undefined'&&IN_ANDROID_APP;
+    var signedIn=typeof getCurrentUser==='function'&&!!getCurrentUser();
+    var hidden=false;try{hidden=sessionStorage.getItem('sphere_apk_notif_banner_hide')==='1'}catch(e){}
+    el.style.display=isApk&&signedIn&&!hidden?'flex':'none';
+  }
+  document.addEventListener('DOMContentLoaded',function(){
+    updateSphereApkNotifBanner();
+    setInterval(updateSphereApkNotifBanner,1200);
+  });
+  window.addEventListener('pageshow',updateSphereApkNotifBanner);
+})();
+</script>
+
 </body>
 </html>
