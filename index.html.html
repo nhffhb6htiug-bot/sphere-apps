@@ -5952,7 +5952,19 @@ async function saveNewPassword(){
   const user = await fetchAndSetCurrentUser();
   nav(user ? sphereEntryScreen(user) : 'authLanding');
 }
+// A second tap while the first request is still running is ignored.
+let authBusy = false;
 async function doLogin(){
+  if(authBusy) return;
+  authBusy = true;
+  try { await runLogin(); } finally { authBusy = false; }
+}
+async function doSignup(){
+  if(authBusy) return;
+  authBusy = true;
+  try { await runSignup(); } finally { authBusy = false; }
+}
+async function runLogin(){
   const email = document.getElementById('loginEmail').value.trim();
   const pass = document.getElementById('loginPass').value; // Passwords are exact; never trim spaces.
   if(!email||!pass){ alert('Enter your email and password'); return; }
@@ -5994,7 +6006,7 @@ function selectRole(r){
   document.getElementById('roleClient').classList.toggle('active', r==='client');
   document.getElementById('roleEditor').classList.toggle('active', r==='editor');
 }
-async function doSignup(){
+async function runSignup(){
   const name=document.getElementById('suName').value.trim();
   const email=document.getElementById('suEmail').value.trim();
   const pass=document.getElementById('suPass').value; // exact, same as login
