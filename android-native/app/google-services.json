@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "928376528095",
+    "project_id": "sphere-notifications-c0a5b",
+    "storage_bucket": "sphere-notifications-c0a5b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:928376528095:android:7bb85e8f274d6c798c5d6a",
+        "android_client_info": {
+          "package_name": "com.syahifilms.sphere"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBi_O6z37_B7UupSoTW-yAOD3g2KZvlpx8"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
